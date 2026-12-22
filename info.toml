@@ -1,15 +1,13 @@
 [meta]
-name     = "Ghosts++"
-author   = "XertroV"
+name = "Ghosts++"
+author = "XertroV"
 category = "MLHook"
-version  = "1.0.1"
+version = "1.0.1"
 
 [script]
-#__DEFINES__
-dependencies = ["MLHook", "NadeoServices", "VehicleState", "Camera"]
-optional_dependencies = ["ChampionMedals"] #, "Dashboard"]
-# blocks = ["GhostScrubber"]
-timeout = 4444
-shared_exports = ["ExportShared.as"]
-exports = ["Export.as"]
+dependencies = [ "MLHook", "NadeoServices", "VehicleState", "Camera" ]
+optional_dependencies = [ "ChampionMedals" ]
 module = "Ghosts_PP"
+exports = [ "Export.as" ]
+shared_exports = [ "ExportShared.as" ]
+timeout = 4444
