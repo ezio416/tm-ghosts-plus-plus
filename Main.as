@@ -264,6 +264,98 @@ void Main() {
     }
     Meta::StartWithRunContext(Meta::RunContext::AfterMainLoop, ForceGhostAlphaLoop);
 }
+void OnDestroyed() {
+    NoFlashCar::IsApplied = false;
+    KinematicsControl::IsApplied = false;
+    CameraPolish::Hook_CameraUpdatePos.Stop();
+    Unload();
+    NodPtrs::Unload();
+}
+void OnDisabled() {
+    Unload();
+}
+void OnEnabled() {
+    _OnEnabledOrStart();
+}
+UI::InputBlocking OnKeyPress(bool down, VirtualKey key) {
+    return UI::InputBlocking::DoNothing;
+}
+UI::InputBlocking OnMouseWheel(int x, int y) {
+    pendingScroll = vec2(x, y);
+    return UI::InputBlocking::DoNothing;
+}
+void OnSettingsChanged() {
+    OnUpdatedGpsScrubbingSetting();
+}
+void Render() {
+    if (!GameVersionSafe) return;
+    if (!permissionsOkay) return;
+    if (!g_Initialized) return;
+    if (!S_EnableInEditor && GetApp().Editor !is null) return;
+    if (S_DrawLetterboxBars) UpdateDrawLetterboxBars();
+    DrawScrubber();
+    RenderLoadingGhostsMsg();
+    return;
+}
+void RenderEarly() {
+    pendingScroll = vec2();
+    DrawUnlockTimelinePromptWindow();
+}
+void RenderInterface() {
+    if (!GameVersionSafe) return;
+    if (!permissionsOkay) return;
+    if (!g_Initialized) return;
+    if (!S_ShowWindow) return;
+    if (!S_EnableInEditor && GetApp().Editor !is null) return;
+    if (GetApp().PlaygroundScript is null) return;
+    if (!Cache::hasDoneInit) startnew(Cache::Initialize);
+    UI::SetNextWindowSize(600, 300, UI::Cond::FirstUseEver);
+    if (UI::Begin(MenuTitle, S_ShowWindow)) {
+        if (GetApp().PlaygroundScript is null) {
+            UI::Text("Please load a map in Solo mode");
+#if SIG_DEVELOPER
+            UI::BeginTabBar("save or load ghosts");
+            g_DebugTab.Draw();
+            g_ScrubDebug.Draw();
+            g_DebugClips.Draw();
+            g_DebugCacheTab.Draw();
+            g_DebugLaunchedPbGhostTab.Draw();
+            g_Favorites.Draw();
+            g_Players.Draw();
+            UI::EndTabBar();
+#endif
+        } else if (!Cache::IsInitialized) {
+            UI::Text("Loading...");
+        } else {
+            if (UI::BeginChild("main-rhs")) {
+            UI::BeginTabBar("save or load ghosts");
+            g_SaveGhostTab.Draw();
+            g_LoadGhostTab.Draw();
+#if SIG_DEVELOPER
+            g_DebugTab.Draw();
+            g_ScrubDebug.Draw();
+            g_DebugClips.Draw();
+            g_DebugCacheTab.Draw();
+            g_DebugLaunchedPbGhostTab.Draw();
+#endif
+            UI::EndTabBar();
+            }
+            UI::EndChild();
+        }
+    }
+    UI::End();
+}
+void RenderMenu() {
+    if (!GameVersionSafe) return;
+    if (!permissionsOkay) return;
+    if (!g_Initialized) return;
+    if (UI::MenuItem("\\$888" + Icons::HandPointerO + "\\$z " + PluginName, "", S_ShowWindow)) {
+        S_ShowWindow = !S_ShowWindow;
+    }
+}
+void Update(float dt) {
+    g_DT_sec = (g_DT = dt) * 0.001;
+}
 void CheckMLFeedEnabled() {
     auto mlhook = Meta::GetPluginFromID("MLHook");
     if (mlhook is null) {
@@ -347,20 +439,6 @@ void Unload() {
         CheckUnhookAllRegisteredHooks();
     }
 }
-void OnDestroyed() {
-    NoFlashCar::IsApplied = false;
-    KinematicsControl::IsApplied = false;
-    CameraPolish::Hook_CameraUpdatePos.Stop();
-    Unload();
-    NodPtrs::Unload();
-}
-void OnDisabled() { Unload(); }
-void OnEnabled() {
-    _OnEnabledOrStart();
-}
-void OnSettingsChanged() {
-    OnUpdatedGpsScrubbingSetting();
-}
 void CheckRequiredPermissions() {
     permissionsOkay = Permissions::ViewRecords() && Permissions::PlayRecords();
     if (!permissionsOkay) {
@@ -410,27 +488,6 @@ void WatchAndRemoveFadeOut() {
         }
         string uid = app.RootMap.EdChallengeId;
         while (app.RootMap !is null && uid == app.RootMap.EdChallengeId) yield();
-    }
-}
-void Update(float dt) {
-    g_DT_sec = (g_DT = dt) * 0.001;
-}
-void Render() {
-    if (!GameVersionSafe) return;
-    if (!permissionsOkay) return;
-    if (!g_Initialized) return;
-    if (!S_EnableInEditor && GetApp().Editor !is null) return;
-    if (S_DrawLetterboxBars) UpdateDrawLetterboxBars();
-    DrawScrubber();
-    RenderLoadingGhostsMsg();
-    return;
-}
-void RenderMenu() {
-    if (!GameVersionSafe) return;
-    if (!permissionsOkay) return;
-    if (!g_Initialized) return;
-    if (UI::MenuItem("\\$888" + Icons::HandPointerO + "\\$z " + PluginName, "", S_ShowWindow)) {
-        S_ShowWindow = !S_ShowWindow;
     }
 }
 void Notify(const string&in msg) {
@@ -548,17 +605,6 @@ void CheckUnlockTimelinePrompt(uint ghostRaceTime) {
     if (ghostRaceTime < 90000) return;
     if (ghostRaceTime < ps.Now + 30000) return;
     g_ShowUnlockTimerPrompt = true;
-}
-UI::InputBlocking OnKeyPress(bool down, VirtualKey key) {
-    return UI::InputBlocking::DoNothing;
-}
-UI::InputBlocking OnMouseWheel(int x, int y) {
-    pendingScroll = vec2(x, y);
-    return UI::InputBlocking::DoNothing;
-}
-void RenderEarly() {
-    pendingScroll = vec2();
-    DrawUnlockTimelinePromptWindow();
 }
 void Loop_BeforeScripts() {
     auto app = cast<CGameManiaPlanet>(GetApp());
@@ -1051,50 +1097,6 @@ uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
         return 0x0FF00000;
     }
     return instId;
-}
-void RenderInterface() {
-    if (!GameVersionSafe) return;
-    if (!permissionsOkay) return;
-    if (!g_Initialized) return;
-    if (!S_ShowWindow) return;
-    if (!S_EnableInEditor && GetApp().Editor !is null) return;
-    if (GetApp().PlaygroundScript is null) return;
-    if (!Cache::hasDoneInit) startnew(Cache::Initialize);
-    UI::SetNextWindowSize(600, 300, UI::Cond::FirstUseEver);
-    if (UI::Begin(MenuTitle, S_ShowWindow)) {
-        if (GetApp().PlaygroundScript is null) {
-            UI::Text("Please load a map in Solo mode");
-#if SIG_DEVELOPER
-            UI::BeginTabBar("save or load ghosts");
-            g_DebugTab.Draw();
-            g_ScrubDebug.Draw();
-            g_DebugClips.Draw();
-            g_DebugCacheTab.Draw();
-            g_DebugLaunchedPbGhostTab.Draw();
-            g_Favorites.Draw();
-            g_Players.Draw();
-            UI::EndTabBar();
-#endif
-        } else if (!Cache::IsInitialized) {
-            UI::Text("Loading...");
-        } else {
-            if (UI::BeginChild("main-rhs")) {
-            UI::BeginTabBar("save or load ghosts");
-            g_SaveGhostTab.Draw();
-            g_LoadGhostTab.Draw();
-#if SIG_DEVELOPER
-            g_DebugTab.Draw();
-            g_ScrubDebug.Draw();
-            g_DebugClips.Draw();
-            g_DebugCacheTab.Draw();
-            g_DebugLaunchedPbGhostTab.Draw();
-#endif
-            UI::EndTabBar();
-            }
-            UI::EndChild();
-        }
-    }
-    UI::End();
 }
 class Tab {
     string Name;
