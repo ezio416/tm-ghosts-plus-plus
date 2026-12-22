@@ -28,7 +28,7 @@ namespace Ghosts_PP {
 
 // Dev exports
 namespace Ghosts_PP {
-    namespace DevX {
+    namespace Dev {
         // Dev export, will return null if not in plugin dev build
         import Json::Value@ GetWatchDebugState() from "Ghosts_PP";
     }
