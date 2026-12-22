@@ -25,11 +25,9 @@ namespace Ghosts_PP {
         bool get_SecondaryRespawn();
         string ToString();
     }
-
     shared class CheckpointIxTime {
         uint32 CheckpointIndex;
         int64 Time;
-
         CheckpointIxTime(uint ix, int64 t) {
             CheckpointIndex = ix;
             Time = t;
