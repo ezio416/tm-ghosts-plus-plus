@@ -194,68 +194,50 @@ ToggleHook              toggleHook;
 UnapplyHookFn@[]        unapplyHookFns;
 dictionary              warnTracker;
 
+string get_currSpeedLabel() {
+    return Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed);
+}
 string get_CurrentMap() {
     auto map = GetApp().RootMap;
-    if (map is null) return "";
-    return map.MapInfo.MapUid;
+    return map is null ? "" : map.MapInfo.MapUid;
 }
-MwId UserId {
-    get {
-        auto userMgr = GetApp().Network.ClientManiaAppPlayground.UserMgr;
-        if (userMgr is null || userMgr.Users.Length < 1) return MwId(256);
-        return userMgr.Users[0].Id;
+int16 get_O_GCP_CONSTS_OFF() {
+    if (_o_gcp_consts_off == 0) {
+        _o_gcp_consts_off = int16(O_GHOSTCLIPPLAYER_EDMEDIATRACKS) - 0x58;
+        if (TmGameVersion.Length == 0) TmGameVersion = GetGameExeVersion();
+        warn("Adjusting GCP consts offset for version since >= 24-6-20: " + TmGameVersion + "; new offset: " + _o_gcp_consts_off);
+        warn("O_GHOSTCLIPPLAYER_CURR_TIME: " + Text::Format("0x%04x", O_GHOSTCLIPPLAYER_CURR_TIME));
     }
+    return _o_gcp_consts_off;
 }
-int PlayerPBTime {
-    get {
-        auto app = GetApp();
-        auto map = app.RootMap;
-        if (map is null) return -1;
-        auto mapInfo = map.MapInfo;
-        auto scoreMgr = GetScoreMgr(app);
-        if (scoreMgr is null) return -1;
-        return scoreMgr.Map_GetRecord_v2(UserId, mapInfo.MapUid, "PersonalBest", "", "TimeAttack", "");
-    }
+uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME()        { return 0x1A4 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_DT_COEF_1A8()      { return 0x1A8 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_DO_MOTION_INTERP() { return 0x30C + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_TOTAL_TIME()       { return 0x320 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_3()     { return 0x324 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE() { return 0x330 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_FRAME_DELTA()      { return 0x2F8 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME2()       { return 0x2FC + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_1()     { return 0x1A8 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_2()     { return 0x300 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_START_TIME()       { return 0x308 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_IS_PLAYING()       { return 0x30C + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME3()       { return 0x328 + O_GCP_CONSTS_OFF; }
+uint16 get_O_GHOSTCLIPPLAYER_FRAME_DELTA2()     { return 0x32C + O_GCP_CONSTS_OFF; }
+int get_PlayerPBTime() {
+    auto app = GetApp();
+    if (app.RootMap is null) return -1;
+    auto scoreMgr = GetScoreMgr(app);
+    return (scoreMgr is null) ? -1 : scoreMgr.Map_GetRecord_v2(UserId, app.RootMap.EdChallengeId, "PersonalBest", "", "TimeAttack", "");
 }
-string get_currSpeedLabel() {
-    if (Math::Abs(scrubberMgr.playbackSpeed) < 0.5)
-        return Text::Format("%.2fx", scrubberMgr.playbackSpeed);
-    return Text::Format("%.1fx", scrubberMgr.playbackSpeed);
+MwId get_UserId() {
+    auto userMgr = GetApp().Network.ClientManiaAppPlayground.UserMgr;
+    return userMgr is null || userMgr.Users.Length == 0 ? MwId(256) : userMgr.Users[0].Id;
 }
-int16 O_GCP_CONSTS_OFF {
-    get {
-        if (_o_gcp_consts_off == 0) {
-            _o_gcp_consts_off = int16(O_GHOSTCLIPPLAYER_EDMEDIATRACKS) - 0x60;
-            if (TmGameVersion.Length == 0) TmGameVersion = GetGameExeVersion();
-            if (TmGameVersion >= "2024-06-20_19_53") {
-                _o_gcp_consts_off += 0x8;
-                warn("Adjusting GCP consts offset for version since >= 24-6-20: " + TmGameVersion + "; new offset: " + _o_gcp_consts_off);
-            } else {
-                warn(TmGameVersion + " is not >= 2024-06-20_19_53; using old offset: " + _o_gcp_consts_off);
-            }
-            warn("O_GHOSTCLIPPLAYER_CURR_TIME: " + Text::Format("0x%04x", O_GHOSTCLIPPLAYER_CURR_TIME));
-        }
-        return _o_gcp_consts_off;
-    }
-}
-uint16 O_GHOSTCLIPPLAYER_CURR_TIME { get { return 0x1A4 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_DT_COEF_1A8 { get { return 0x1A8 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_DO_MOTION_INTERP { get { return 0x30C + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_TOTAL_TIME { get { return 0x320 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_3 { get { return 0x324 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE { get { return 0x330 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_FRAME_DELTA { get { return 0x2F8 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_CURR_TIME2 { get { return 0x2FC + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_1 { get { return 0x1A8 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_2 { get { return 0x300 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_START_TIME { get { return 0x308 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_IS_PLAYING { get { return 0x30C + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_CURR_TIME3 { get { return 0x328 + O_GCP_CONSTS_OFF; } }
-uint16 O_GHOSTCLIPPLAYER_FRAME_DELTA2 { get { return 0x32C + O_GCP_CONSTS_OFF; } }
 
+funcdef void          LBRecordMapF(uint rank, uint time, Json::Value@ j);
 funcdef HttpResponse@ ReqHandlerFunc(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body);
-funcdef void LBRecordMapF(uint rank, uint time, Json::Value@ j);
-funcdef bool UnapplyHookFn();
+funcdef bool          UnapplyHookFn();
 
 void Main() {
     startnew(CheckMLFeedEnabled);
