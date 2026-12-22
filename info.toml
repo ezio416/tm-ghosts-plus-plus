@@ -3,7 +3,6 @@ name     = "Ghosts++"
 author   = "XertroV"
 category = "MLHook"
 version  = "1.0.1"
-siteid = 444
 
 [script]
 #__DEFINES__
