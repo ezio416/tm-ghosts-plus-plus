@@ -4007,20 +4007,26 @@ namespace Ghosts_PP {
 namespace GPSScrubbing {
     CGameCtnMediaClip@ _activeClip;
     float              _activeClipDuration;
-    float              _clipTimeToSet              = 0;
-    bool               _debugKeepRequestingSetTime = false;
-    float              _debugSetTimeTo             = 10.0;
-    bool               _hasClipTimeToSet           = false;
+    float              _clipTimeToSet      = 0;
+    bool               _hasClipTimeToSet   = false;
     bool               _lastActiveClipWasGPS;
-    uint               _lastMapAuthorTime          = 0;
-    bool               _lastMapHasGPSCheck         = false;
-    uint               _lastMapMwIdVal             = 0;
-    float              _lastScrub_max              = 0;
-    float              _lastScrub_t                = 0;
+    uint               _lastMapAuthorTime  = 0;
+    bool               _lastMapHasGPSCheck = false;
+    uint               _lastMapMwIdVal     = 0;
+    float              _lastScrub_max      = 0;
+    float              _lastScrub_t        = 0;
     bool get_Active() {
-        auto app = GetApp();
-        if (!S_EnableGPSScrubbing || !CheckMapHasGPS(app.RootMap) || !IsPlayerDriving()) return false;
-        auto clipPlayer = GetCurrPgMediaClipPlayer(app);
+        if (GetApp().RootMap is null) {
+            _lastMapMwIdVal = 0;
+            _lastMapHasGPSCheck = false;
+            _SetActiveClip(null);
+        } else if (GetApp().RootMap.Id.Value != _lastMapMwIdVal) {
+            _lastMapMwIdVal = GetApp().RootMap.Id.Value;
+            _lastMapAuthorTime = GetApp().RootMap.TMObjective_AuthorTime;
+            _lastMapHasGPSCheck = CanFindInGameMTForGPS(GetApp().RootMap.ClipGroupInGame);
+        }
+        if (!S_EnableGPSScrubbing || !_lastMapHasGPSCheck || !IsPlayerDriving()) return false;
+        auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
         if (clipPlayer is null || clipPlayer.Clip is null) return false;
         if (Dev::GetOffsetFloat(clipPlayer, O_GHOSTCLIPPLAYER_TIME_SPEED_3) == 0.0) {
             _SetActiveClip(null);
@@ -4029,9 +4035,6 @@ namespace GPSScrubbing {
         if (clipPlayer.Clip is _activeClip) return _lastActiveClipWasGPS;
         _SetActiveClip(clipPlayer.Clip);
         return _lastActiveClipWasGPS;
-    }
-    bool _DoesMapHaveGPS(CGameCtnChallenge@ map) {
-        return map !is null && CanFindInGameMTForGPS(map.ClipGroupInGame);
     }
     void _SetActiveClip(CGameCtnMediaClip@ clip) {
         if (clip is _activeClip) return;
@@ -4042,7 +4045,23 @@ namespace GPSScrubbing {
         _activeClipDuration = Clip_GetDuration(_activeClip);
     }
     bool CanFindGPSInClip(CGameCtnMediaClip@ clip, bool checkGhostAndCam = false) {
-        if (clip is null || (checkGhostAndCam && !ClipHasBothGhostAndCam(clip))) return false;
+        if (clip is null) return false;
+        bool hasGhost = false;
+        bool hasCam = false;
+        for (uint i = 0; i < clip.Tracks.Length; i++) {
+            if (clip.Tracks[i] is null) continue;
+            for (uint j = 0; j < clip.Tracks[i].Blocks.Length; j++) {
+                if (clip.Tracks[i].Blocks[j] is null) continue;
+                if (cast<CGameCtnMediaBlockEntity>(clip.Tracks[i].Blocks[j]) !is null) hasGhost = true;
+                break;
+            }
+            for (uint j = 0; j < clip.Tracks[i].Blocks.Length; j++) {
+                if (clip.Tracks[i].Blocks[j] is null) continue;
+                if (cast<CGameCtnMediaBlockCamera>(clip.Tracks[i].Blocks[j]) !is null) hasCam = true;
+                break;
+            }
+        }
+        if (checkGhostAndCam && !(hasGhost && hasCam)) return false;
         if (string(clip.Name).ToLower().Contains("gps")) return true;
         for (uint i = 0; i < clip.Tracks.Length; i++) if (clip.Tracks[i] !is null && string(clip.Tracks[i].Name).ToLower().Contains("gps") || CanFindGPSInTrack(clip.Tracks[i])) return true;
         return false;
@@ -4066,50 +4085,11 @@ namespace GPSScrubbing {
         if (clipGroup !is null) for (uint i = 0; i < clipGroup.Clips.Length; i++) if (clipGroup.Clips[i] !is null && CanFindGPSInClip(clipGroup.Clips[i])) return true;
         return false;
     }
-    bool CheckMapHasGPS(CGameCtnChallenge@ map) {
-        if (map is null) {
-            _lastMapMwIdVal = 0;
-            _lastMapHasGPSCheck = false;
-            _SetActiveClip(null);
-        } else if (map.Id.Value != _lastMapMwIdVal) {
-            _lastMapMwIdVal = map.Id.Value;
-            _lastMapAuthorTime = map.TMObjective_AuthorTime;
-            _lastMapHasGPSCheck = _DoesMapHaveGPS(map);
-        }
-        return _lastMapHasGPSCheck;
-    }
     float Clip_GetDuration(CGameCtnMediaClip@ clip) {
         if (clip is null) return 0;
         float maxEnd = 0;
         for (uint i = 0; i < _activeClip.Tracks.Length; i++) if (_activeClip.Tracks[i] !is null && _activeClip.Tracks[i].Blocks.Length > 0) maxEnd = Math::Max(_activeClip.Tracks[i].Blocks[_activeClip.Tracks[i].Blocks.Length - 1].End, maxEnd);
         return maxEnd;
-    }
-    bool ClipHasBothGhostAndCam(CGameCtnMediaClip@ clip) {
-        return ClipHasGhost(clip) && ClipHasCam(clip);
-    }
-    bool ClipHasCam(CGameCtnMediaClip@ clip) {
-        if (clip is null) return false;
-        for (uint i = 0; i < clip.Tracks.Length; i++) {
-            if (clip.Tracks[i] is null) continue;
-            for (uint j = 0; j < clip.Tracks[i].Blocks.Length; j++) {
-                if (clip.Tracks[i].Blocks[j] is null) continue;
-                if (cast<CGameCtnMediaBlockCamera>(clip.Tracks[i].Blocks[j]) is null) break;
-                return true;
-            }
-        }
-        return false;
-    }
-    bool ClipHasGhost(CGameCtnMediaClip@ clip) {
-        if (clip is null) return false;
-        for (uint i = 0; i < clip.Tracks.Length; i++) {
-            if (clip.Tracks[i] is null) continue;
-            for (uint j = 0; j < clip.Tracks[i].Blocks.Length; j++) {
-                if (clip.Tracks[i].Blocks[j] is null) continue;
-                if (cast<CGameCtnMediaBlockEntity>(clip.Tracks[i].Blocks[j]) is null) break;
-                return true;
-            }
-        }
-        return false;
     }
     void DrawGpsScrubber_Inner(CGameCtnMediaClipPlayer@ clipPlayer) {
         auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
