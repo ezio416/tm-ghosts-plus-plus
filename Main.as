@@ -668,7 +668,7 @@ class FunctionHookHelper : HookHelper {
         super(pattern, offset, padding, functionName, pushRegs, findPtrEarly);
     }
     bool Apply() override {
-        if (IsApplied()) return true;
+        if (hookInfo !is null) return true;
         if (!HookHelper::Apply()) return false;
         log_debug("FunctionHookHelper::Apply for " + functionName);
         auto caveRelOffset = Dev::ReadInt32(patternPtr + offset + 1);
@@ -685,7 +685,7 @@ class FunctionHookHelper : HookHelper {
         return true;
     }
     bool Unapply() override {
-        if (!IsApplied()) return true;
+        if (hookInfo is null) return true;
         if (functionPtr == 0 || cavePtr == 0) {
             NotifyWarning("bad function ptr or cave ptr. function ptr: " + functionPtr + ", cave ptr: " + cavePtr + ". Failed to unapply hook for " + functionName);
             return false;
@@ -1171,12 +1171,12 @@ class GhostInputsLoader {
     }
 }
 class HookHelper {
-    protected Dev::HookInfo@ hookInfo;
-    protected uint64 patternPtr;
-    protected string pattern;
-    protected int offset;
-    protected uint padding;
-    protected string functionName;
+    protected string             functionName;
+    protected Dev::HookInfo@     hookInfo;
+    protected int                offset;
+    protected uint               padding;
+    protected string             pattern;
+    protected uint64             patternPtr;
     protected Dev::PushRegisters pushReg;
     HookHelper(const string&in pattern, int offset, uint padding, const string&in functionName, Dev::PushRegisters pushRegs = Dev::PushRegisters::SSE, bool findPtrEarly = false) {
         this.pattern = pattern;
@@ -1185,16 +1185,13 @@ class HookHelper {
         this.functionName = functionName;
         this.pushReg = pushRegs;
         startnew(CoroutineFunc(_RegisterUnhookCall));
-        if (findPtrEarly) startnew(CoroutineFunc(FindPatternPtr));
+        if (findPtrEarly) patternPtr = Dev::FindPattern(pattern);
     }
     ~HookHelper() {
         Unapply();
     }
     void _RegisterUnhookCall() {
         RegisterUnhookFunction(UnapplyHookFn(this.Unapply));
-    }
-    void FindPatternPtr() {
-        if (patternPtr == 0) patternPtr = Dev::FindPattern(pattern);
     }
     bool Apply() {
         if (hookInfo !is null) return false;
@@ -1211,32 +1208,28 @@ class HookHelper {
         log_debug("Hook applied for " + functionName + " at " + Text::FormatPointer(patternPtr + offset));
         return true;
     }
+    void SetApplied(bool v) {
+        if (v && hookInfo !is null || !v && hookInfo is null) return;
+        if (v) Apply();
+        else Unapply();
+    }
+    void Toggle() {
+        SetApplied(hookInfo is null);
+    }
     bool Unapply() {
         if (hookInfo is null) return false;
         Dev::Unhook(hookInfo);
         @hookInfo = null;
         return true;
     }
-    bool IsApplied() {
-        return hookInfo !is null;
-    }
-    void SetApplied(bool v) {
-        if (v && hookInfo !is null) return;
-        if (!v && hookInfo is null) return;
-        if (v) Apply();
-        else Unapply();
-    }
-    void Toggle() {
-        SetApplied(!IsApplied());
-    }
 }
 class HttpResponse {
-    int status = 405;
-    string _body;
+    string        _body;
     MemoryBuffer@ _buf;
-    dictionary headers;
-    string body {
-        get { return _body; }
+    dictionary    headers;
+    int           status = 405;
+    string get_body() {
+        return _body;
     }
     void set_body(const string&in value) {
         _body = value;
@@ -1276,10 +1269,11 @@ class HttpResponse {
     }
 }
 class HttpServer {
-    uint16 port = 29805;
-    string host = "localhost";
-    protected ServerState state = ServerState::NotStarted;
-    HttpServer() {}
+    string                 host  = "localhost";
+    uint16                 port  = 29805;
+    ReqHandlerFunc@        RequestHandler;
+    protected Net::Socket@ socket;
+    protected ServerState  state = ServerState::NotStarted;
     HttpServer(uint16 port) {
         this.port = port;
     }
@@ -1290,40 +1284,6 @@ class HttpServer {
         this.port = port;
         this.host = hostname;
     }
-    protected Net::Socket@ socket = null;
-    ReqHandlerFunc@ RequestHandler = null;
-    void Shutdown() {
-        state = ServerState::Shutdown;
-        try {
-            socket.Close();
-        } catch {}
-        log_info("Server shut down.");
-    }
-    void StartServer() {
-        if (RequestHandler is null) {
-            throw("Must set .RequestHandler before starting server!");
-        }
-        if (state != ServerState::NotStarted) {
-            throw("Cannot start HTTP server twice.");
-        }
-        @socket = Net::Socket();
-        log_info("Starting server: " + host + ":" + port);
-        if (!socket.Listen(host, port)) {
-            SetError("failed to start listening");
-            return;
-        }
-        state = ServerState::Running;
-        log_info("Server running.");
-        startnew(CoroutineFunc(this.AcceptConnections));
-    }
-    protected void SetError(const string&in errMsg) {
-        log_warn('HttpServer terminated with error: ' + errMsg);
-        state = ServerState::Error;
-        try {
-            socket.Close();
-        } catch {};
-        @socket = null;
-    }
     protected void AcceptConnections() {
         while (state == ServerState::Running) {
             yield();
@@ -1332,6 +1292,24 @@ class HttpServer {
             log_info("Accepted new client // Remote: " + client.GetRemoteIP());
             startnew(CoroutineFuncUserdata(this.RunClient), client);
         }
+    }
+    void StartServer() {
+        if (RequestHandler is null) throw("Must set .RequestHandler before starting server!");
+        if (state != ServerState::NotStarted) throw("Cannot start HTTP server twice.");
+        @socket = Net::Socket();
+        log_info("Starting server: " + host + ":" + port);
+        if (!socket.Listen(host, port)) {
+            log_warn('HttpServer terminated with error: failed to start listening');
+            state = ServerState::Error;
+            try {
+                socket.Close();
+            } catch {};
+            @socket = null;
+            return;
+        }
+        state = ServerState::Running;
+        log_info("Server running.");
+        startnew(CoroutineFunc(this.AcceptConnections));
     }
     protected void RunClient(ref@ clientRef) {
         auto client = cast<Net::Socket>(clientRef);
@@ -1356,7 +1334,23 @@ class HttpServer {
         reqLine = reqLine.Trim();
         auto reqParts = reqLine.Split(" ", 3);
         log_trace("RunRequest got first line: " + reqLine + " (parts: " + reqParts.Length + ")");
-        auto headers = ParseHeaders(client);
+        dictionary headers;
+        string nextLine;
+        while (true) {
+            while (client.Available() == 0) yield();
+            client.ReadLine(nextLine);
+            nextLine = nextLine.Trim();
+            if (nextLine.Length > 0) {
+                auto parts = nextLine.Split(":", 2);
+                if (parts.Length < 2) log_warn("Header line failed to parse: " + nextLine + " // " + parts[0]);
+                else {
+                    headers[parts[0]] = parts[1];
+                    if (parts[0].ToLower().Contains("authorization")) parts[1] = "<auth omitted>";
+                    log_trace("Parsed header line: " + parts[0] + ": " + parts[1]);
+                }
+            }
+            else break;
+        }
         log_trace("Got " + headers.GetSize() + " headers.");
         auto reqType = reqParts[0];
         auto reqRoute = reqParts[1];
@@ -1366,13 +1360,8 @@ class HttpServer {
             return;
         }
         MemoryBuffer@ buf;
-        if (headers.Exists('Content-Length')) {
-            auto len = Text::ParseInt(string(headers['Content-Length']));
-            @buf = client.ReadBuffer(len);
-        }
-        if (client.Available() > 0) {
-            log_warn("After reading headers and body there are " + client.Available() + " bytes remaining!");
-        }
+        if (headers.Exists('Content-Length')) @buf = client.ReadBuffer(Text::ParseInt(string(headers['Content-Length'])));
+        if (client.Available() > 0) log_warn("After reading headers and body there are " + client.Available() + " bytes remaining!");
         HttpResponse@ resp = HttpResponse();
         try {
             @resp = RequestHandler(reqType, reqRoute, headers, buf);
@@ -1395,33 +1384,8 @@ class HttpServer {
         }
         respBuf.Seek(0);
         client.Write(respBuf, respBuf.GetSize());
-        log_info("["+Time::Stamp + " | " + client.GetRemoteIP()+"] " + reqType + " " + reqRoute + " " + resp.status);
+        log_info("[" + Time::Stamp + " | " + client.GetRemoteIP() + "] " + reqType + " " + reqRoute + " " + resp.status);
         log_trace("Completed request.");
-    }
-    protected dictionary@ ParseHeaders(Net::Socket@ client) {
-        dictionary headers;
-        string nextLine;
-        while (true) {
-            while (client.Available() == 0) yield();
-            client.ReadLine(nextLine);
-            nextLine = nextLine.Trim();
-            if (nextLine.Length > 0) {
-                AddHeader(headers, nextLine);
-            } else break;
-        }
-        return headers;
-    }
-    protected void AddHeader(dictionary@ d, const string&in line) {
-        auto parts = line.Split(":", 2);
-        if (parts.Length < 2) {
-            log_warn("Header line failed to parse: " + line + " // " + parts[0]);
-        } else {
-            d[parts[0]] = parts[1];
-            if (parts[0].ToLower().Contains("authorization")) {
-                parts[1] = "<auth omitted>";
-            }
-            log_trace("Parsed header line: " + parts[0] + ": " + parts[1]);
-        }
     }
 }
 class Intervals : Tab {
@@ -1433,6 +1397,7 @@ class Intervals : Tab {
     }
 }
 class LeaderboardTab : Tab {
+    string[] loading;
     LeaderboardTab() {
         super("Leaderboard");
     }
@@ -1443,7 +1408,7 @@ class LeaderboardTab : Tab {
             UI::Text("Loading...");
             return;
         }
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3, .3, .3, .3));
+        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3));
         if (UI::BeginTable("leaderboard", 5, TABLE_FLAGS)) {
             UI::TableSetupColumn("Rank", UI::TableColumnFlags::WidthFixed, 40.);
             UI::TableSetupColumn("Fav", UI::TableColumnFlags::WidthFixed, 40.);
@@ -1451,13 +1416,12 @@ class LeaderboardTab : Tab {
             UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 80.);
             UI::TableSetupColumn("Load", UI::TableColumnFlags::WidthFixed, 50.);
             UI::ListClipper clip(g_GhostFinder.NbRecords);
-            while (clip.Step()) {
+            while (clip.Step())
                 for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
                     UI::PushID(i);
                     g_GhostFinder.ForLBRecord(i, LBRecordMapF(this.DrawRecordRow));
                     UI::PopID();
                 }
-            }
             UI::EndTable();
         }
         UI::PopStyleColor();
@@ -1476,12 +1440,12 @@ class LeaderboardTab : Tab {
         UI::Text(Time::Format(time));
         UI::TableNextColumn();
         UI::BeginDisabled(IsCurrLoadingGhost(j['accountId']));
-        if (UI::Button("Load##" + rank)) {
-            startnew(CoroutineFuncUserdata(this.LoadRecord), j);
-        }
+        if (UI::Button("Load##" + rank)) startnew(CoroutineFuncUserdata(this.LoadRecord), j);
         UI::EndDisabled();
     }
-    string[] loading;
+    bool IsCurrLoadingGhost(const string&in wsid) {
+        return loading.Find(wsid) >= 0;
+    }
     void LoadRecord(ref@ refJson) {
         auto j = cast<Json::Value>(refJson);
         auto wsid = j['accountId'];
@@ -1490,20 +1454,15 @@ class LeaderboardTab : Tab {
         if (doNotLoad) {
             Notify("Ghost already loaded: " + string(j['name']) + " / " + Time::Format(int(j['time'])));
             sleep(1000);
-        } else {
-            SendEvent_TMGame_Record_Toggle(wsid);
-        }
+        } else SendEvent_TMGame_Record_Toggle(wsid);
         RemoveFromLoading(wsid);
+    }
+    void OnMapChange() override {
+        loading = {};
     }
     void RemoveFromLoading(const string&in wsid) {
         auto ix = loading.Find(wsid);
         if (ix >= 0) loading.RemoveAt(ix);
-    }
-    bool IsCurrLoadingGhost(const string&in wsid) {
-        return loading.Find(wsid) >= 0;
-    }
-    void OnMapChange() override {
-        loading.RemoveRange(0, loading.Length);
     }
 }
 class LoadGhostsTab : Tab {
