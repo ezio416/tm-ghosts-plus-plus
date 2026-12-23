@@ -200,7 +200,7 @@ string get_currSpeedLabel() {
     return Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed);
 }
 uint get_CurrVehicleVisId() {
-    auto gc = GetSelf();
+    auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
     if (gc is null) return 0x0FF00000;
     return Dev::GetOffsetUint32(gc, O_GAMECAM_CURR_VEHICLE_VIS_ID);
 }
@@ -238,7 +238,7 @@ MwId get_UserId() {
 }
 void set_ActiveCam(uint value) {
     if (value < 0x12 || 0x15 < value) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
-    auto gc = GetSelf();
+    auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
     if (gc is null) return;
     auto ac = Dev::GetOffsetUint32(gc, O_GAMECAM_ACTIVE_CAM_TYPE);
     if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, O_GAMECAM_ACTIVE_CAM_TYPE, value);
@@ -768,15 +768,17 @@ class GhostInputsParser {
     bool             sameChar = false;
     bool             sameVech = false;
     EStart           started = EStart::NotStarted;
-    int              ticks;
     int              tickIx;
-    bool get_Done() {
-        return tickIx >= ticks;
-    }
+    int              ticks;
     GhostInputsParser(CGameCtnGhost@ ghost) {
         @rGhost = ReferencedGhost(ghost);
-        @buf = GetRawGhostInputDataReader(ghost);
-        ticks = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).ticks;
+        if (ghost is null) throw("GetRawGhostInputDataReader: null ghost");
+        auto dataPtr = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).GetUint64(0x10);
+        if (dataPtr == 0) throw("ghost has no input data pointer");
+        auto data = DGameCtnGhost_PlayerInputData(dataPtr);
+        if (data.BytesPtr == 0 || data.BytesLen == 0 || data.BytesLen > 4 * 1024 * 1024) throw("ghost input data buffer looks invalid (ptr/len)");
+        @buf = GhostBitReader(data.BytesPtr, int(data.BytesLen) * 8);
+        ticks = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).ticks;  // GOLF: why do we do this twice?
         if (ticks < 0 || uint(ticks) > 4 * 1024 * 1024) throw("ghost input tick count looks invalid (" + ticks + ")");
     }
     ~GhostInputsParser() {
@@ -786,11 +788,11 @@ class GhostInputsParser {
     }
     bool ParseChunk(int budgetMs) {
         int sliceStart = Time::Now;
-        while (!Done) {
+        while (tickIx < ticks) {
             ParseTick();
             if ((tickIx & 255) == 0 && Time::Now - sliceStart >= budgetMs) break;
         }
-        return Done;
+        return tickIx >= ticks;
     }
     void ParseTick() {
         int i = tickIx;
@@ -2602,7 +2604,22 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
             ps.UIManager.UIAll.ForceSpectator = false;
             ps.UIManager.UIAll.SpectatorForceCameraType = 15;
             ps.UIManager.UIAll.Spectator_SetForcedTarget_Clear();
-            ps.SpawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(cp.Players[0]).ScriptAPI), 0, 0, GetDefaultMapSpawn(ps), ps.Now);
+            bool spawnIsMultilap = false;
+            CGameScriptMapSpawn@ spawn;
+            for (uint i = 0; i < ps.MapLandmarks.Length; i++) {
+                bool isMultilap = ps.MapLandmarks[i].Tag == "StartFinish";
+                if (ps.MapLandmarks[i].Tag != "Spawn" && !isMultilap) continue;
+                if (isMultilap) {
+                    if (ps.MapLandmarks[i].PlayerSpawn !is null && ps.MapLandmarks[i].Waypoint !is null && ps.MapLandmarks[i].Waypoint.IsMultiLap) {
+                        spawnIsMultilap = true;
+                        @spawn = ps.MapLandmarks[i].PlayerSpawn;
+                    }
+                } else if (spawn is null || spawnIsMultilap) {
+                    spawnIsMultilap = false;
+                    @spawn = ps.MapLandmarks[i].PlayerSpawn;
+                }
+            }
+            ps.SpawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(cp.Players[0]).ScriptAPI), 0, 0, spawn, ps.Now);
         }
     }
     if (reset) setProg = 0.0001;
@@ -2760,7 +2777,8 @@ void DrawScrubber() {
     if (drawAdvOnTop && (showAdvanced || S_AlwaysShowAdv)) ScrubberWindow::pos.y -= (ScrubberWindow::ySize - (ScrubberWindow::spacing.y + ScrubberWindow::fp.y) / UI::GetScale());
     ScrubberWindow::SetUpWindow();
     if (UI::Begin("scrubber", ScrubberWindow::WindowFlags)) {
-        bool ghostsNotVisible = !GetGhostVisibility();
+        if (!GameVersionSafe) throw("Call to unsafe dev method");
+        bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, GhostVisOffset) != 1;
         double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
         lastDraw_StartTime = uint(startTime);
         double t = (double(ps.Now) - startTime) + double(scrubberMgr.subSecondOffset);
@@ -2947,52 +2965,12 @@ uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
     }
     return instId;
 }
-CGameScriptMapSpawn@ GetDefaultMapSpawn(CSmArenaRulesMode@ ps) {
-    bool spawnIsMultilap = false;
-    CGameScriptMapSpawn@ spawn;
-    for (uint i = 0; i < ps.MapLandmarks.Length; i++) {
-        bool isMultilap = ps.MapLandmarks[i].Tag == "StartFinish";
-        if (ps.MapLandmarks[i].Tag != "Spawn" && !isMultilap) continue;
-        if (isMultilap) {
-            if (ps.MapLandmarks[i].PlayerSpawn !is null && ps.MapLandmarks[i].Waypoint !is null && ps.MapLandmarks[i].Waypoint.IsMultiLap) {
-                spawnIsMultilap = true;
-                @spawn = ps.MapLandmarks[i].PlayerSpawn;
-            }
-        } else if (spawn is null || spawnIsMultilap) {
-            spawnIsMultilap = false;
-            @spawn = ps.MapLandmarks[i].PlayerSpawn;
-        }
-    }
-    return spawn;
-}
 string[] GetGhostClipPlayerDebugValues(CGameCtnMediaClipPlayer@ player) {
     if (player is null) return { "not found" };
     return { "totalTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME)), "curTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME)), "doMotionInterp:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP)), "doDeltaAdvance:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE)), "1B0: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_1), "318: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_2), "33C: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3), "CanPause:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_IS_PLAYING)) };
 }
-bool GetGhostVisibility() {
-    if (!GameVersionSafe) throw("Call to unsafe dev method");
-    return Dev::GetOffsetUint32(GetApp().CurrentProfile, GhostVisOffset) == 1;
-}
 uint16 GetOffset(const string&in className, const string&in memberName) {
     return Reflection::GetType(className).GetMember(memberName).Offset;
-}
-TmInputChange@[]@ GetProcessedGhostInputData(CGameCtnGhost@ ghost) {
-    GhostInputsParser parser(ghost);
-    while (!parser.Done) parser.ParseTick();
-    return parser.inputs;
-}
-GhostBitReader@ GetRawGhostInputDataReader(CGameCtnGhost@ ghost) {
-    if (ghost is null) throw("GetRawGhostInputDataReader: null ghost");
-    auto dataPtr = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).GetUint64(0x10);
-    if (dataPtr == 0) throw("ghost has no input data pointer");
-    auto data = DGameCtnGhost_PlayerInputData(dataPtr);
-    auto ptr = data.BytesPtr;
-    uint len = data.BytesLen;
-    if (ptr == 0 || len == 0 || len > 4 * 1024 * 1024) throw("ghost input data buffer looks invalid (ptr/len)");
-    return GhostBitReader(ptr, int(len) * 8);
-}
-CMwNod@ GetSelf() {
-    return Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
 }
 bool GetStatusFromOpenplanet() {
     trace('Version Compat URL: ' + configUrl);
@@ -4028,14 +4006,16 @@ namespace Ghosts_PP {
         return ret;
     }
     IInputChange@[]@ GetGhostInputData(CGameCtnGhost@ ghost) {
-        auto data = GetProcessedGhostInputData(ghost);
+        GhostInputsParser parser(ghost);
+        while (parser.tickIx < parser.ticks) parser.ParseTick();
+        auto data = parser.inputs;
         IInputChange@[] ret = array<IInputChange@>(data.Length);
         for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
         return ret;
     }
     IInputChange@[]@ GetGhostInputDataAsync(CGameCtnGhost@ ghost, int budgetMs) {
         GhostInputsParser parser(ghost);
-        while (!parser.Done) {
+        while (parser.tickIx < parser.ticks) {
             if (parser.ParseChunk(budgetMs)) break;
             yield();
         }
