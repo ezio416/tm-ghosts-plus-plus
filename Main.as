@@ -1720,7 +1720,7 @@ class SaveGhostsTab : Tab {
             UI::EndTable();
         }
         UI::PopStyleColor();
-        DrawInputs();
+        this.DrawInputs();
     }
     void DrawInputs() {
         if (!showInputsWindow) return;
@@ -2388,11 +2388,33 @@ void Render() {
     nvg::FontFace(g_NvgFontBold);
     nvg::FontSize(fs);
     nvg::TextAlign(nvg::Align::Center | nvg::Align::Middle);
-    DrawTextWithStroke(screen * vec2(.5, .2), _loadingStr, vec4(1), fs / 10.);
+    auto pos = screen * vec2(.5, .2);
+    nvg::FillColor(vec4(1));
+    for (float i = 0; i < nTextStrokeCopies; i++) {
+        float angle = TAU * float(i) / nTextStrokeCopies;
+        vec2 offs = vec2(Math::Sin(angle), Math::Cos(angle)) * fs / 10.;
+        nvg::Text(pos + offs, _loadingStr);
+    }
+    nvg::FillColor(vec4(1));
+    nvg::Text(pos, _loadingStr);
 }
 void RenderEarly() {
     pendingScroll = vec2();
-    DrawUnlockTimelinePromptWindow();
+    if (!g_ShowUnlockTimerPrompt) return;
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+    if (IsTimerUnlocked(ps)) {
+        g_ShowUnlockTimerPrompt = false;
+        return;
+    }
+    if (UI::Begin("G++ Timeline Unlock", g_ShowUnlockTimerPrompt)) {
+        UI::TextWrapped("You can unlock the timeline to skip forward in a ghost. \\$f80Experimental.\n\n\\$iNote: The button is disabled while you are driving. Spectate a ghost to enable the unlock button.\n");
+        if (IsTimerUnlocked(ps)) {
+            if (UI::Button("Close Window")) g_ShowUnlockTimerPrompt = false;
+        } else if (DrawUnlockTimelineButton(ps)) g_ShowUnlockTimerPrompt = false;
+        UI::Separator();
+        S_SuppressUnlockTimelinePrompt = UI::Checkbox("Don't remind me again?", S_SuppressUnlockTimelinePrompt);
+    }
+    UI::End();
 }
 void RenderInterface() {
     if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_ShowWindow || !S_EnableInEditor && GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
@@ -2566,7 +2588,7 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
     bool exit = UI::Button(Icons::Reply + "##scrubber-back", vec2(btnWidth, 0));
     UI::EndDisabled();
     UI::SameLine();
-    bool reset = DrawResetButton(btnWidth);
+    bool reset = UI::Button(Icons::Refresh + "##scrubber-toggle", vec2(btnWidth, 0));
     UI::SameLine();
     bool stepBack = UI::Button(scrubberMgr.IsPaused ? Icons::StepBackward : Icons::Backward + "##scrubber-step-back", vec2(btnWidth, 0));
     UI::SameLine();
@@ -2660,37 +2682,24 @@ void DrawInputFlag(bool on, const string&in mark) {
     if (on) UI::Text(mark);
     else UI::TextDisabled("·");
 }
-void DrawInputs(CSceneVehicleVisState@ vis, const vec2&in size) {
-    if (inputs_padding < 0) inputs_padding = float(Display::GetHeight()) * 0.004;
-    float steerLeft = vis.InputSteer < 0 ? Math::Abs(vis.InputSteer) : 0.0f;
-    float steerRight = vis.InputSteer > 0 ? vis.InputSteer : 0.0f;
-    vec2 keySize = vec2((size.x - inputs_padding * 2) / 3, (size.y - inputs_padding) / 2);
-    vec2 sideKeySize = keySize;
-    vec2 upPos = vec2(keySize.x + inputs_padding, 0);
-    vec2 downPos = vec2(keySize.x + inputs_padding, keySize.y + inputs_padding);
-    vec2 leftPos = vec2(0, keySize.y + inputs_padding);
-    vec2 rightPos = vec2(keySize.x * 2 + inputs_padding * 2, keySize.y + inputs_padding);
-    nvg::Translate(size * -1);
-    RenderKey(upPos, keySize, Icons::AngleUp, vis.InputGasPedal);
-    RenderKey(downPos, keySize, Icons::AngleDown, vis.InputIsBraking ? 1.0f : vis.InputBrakePedal);
-    RenderKey(leftPos, sideKeySize, Icons::AngleLeft, steerLeft, -1, S_ShowSteeringPct);
-    RenderKey(rightPos, sideKeySize, Icons::AngleRight, steerRight, 1, S_ShowSteeringPct);
-}
 void DrawInputsForVisId(uint targetVisId) {
     CSceneVehicleVis@[] viss = VehicleState::GetAllVis(GetApp().GameScene);
     CSceneVehicleVis@ found;
-    for (uint i = 0; i < viss.Length; i++) {
-        auto vis = viss[i];
-        auto visId = Dev::GetOffsetUint32(vis, 0);
-        if (visId == targetVisId) {
-            @found = vis;
+    for (uint i = 0; i < viss.Length; i++)
+        if (Dev::GetOffsetUint32(viss[i], 0) == targetVisId) {
+            @found = viss[i];
             break;
         }
-    }
     if (found !is null) {
         auto inputsSize = vec2(S_InputsHeight * 2, S_InputsHeight) * ScrubberWindow::screen.y;
         nvg::Translate((ScrubberWindow::screen - inputsSize) * vec2(S_InputsPosX, S_InputsPosY) + inputsSize);
-        DrawInputs(found.AsyncState, inputsSize);
+        if (inputs_padding < 0) inputs_padding = float(Display::GetHeight()) * 0.004;
+        vec2 keySize = vec2((inputsSize.x - inputs_padding * 2) / 3, (inputsSize.y - inputs_padding) / 2);
+        nvg::Translate(inputsSize * -1);
+        RenderKey(vec2(keySize.x + inputs_padding, 0), keySize, Icons::AngleUp, found.AsyncState.InputGasPedal);
+        RenderKey(vec2(keySize.x + inputs_padding, keySize.y + inputs_padding), keySize, Icons::AngleDown, found.AsyncState.InputIsBraking ? 1.0f : found.AsyncState.InputBrakePedal);
+        RenderKey(vec2(0, keySize.y + inputs_padding), keySize, Icons::AngleLeft, found.AsyncState.InputSteer < 0 ? Math::Abs(found.AsyncState.InputSteer) : 0.0f, -1, S_ShowSteeringPct);
+        RenderKey(vec2(keySize.x * 2 + inputs_padding * 2, keySize.y + inputs_padding), keySize, Icons::AngleRight, found.AsyncState.InputSteer > 0 ? found.AsyncState.InputSteer : 0.0f, 1, S_ShowSteeringPct);
         nvg::ResetTransform();
     }
 }
@@ -2729,13 +2738,20 @@ void DrawInputsRow(GhostInputRow@ row) {
     UI::TableNextColumn();
     TextATFP(tostring(c.Tick));
     UI::TableNextColumn();
-    TextATFP(FormatInputSlots(c));
-}
-bool DrawPlayPauseButton(float btnWidth) {
-    return UI::Button((scrubberMgr.IsPaused ? Icons::Play : Icons::Pause) + "##scrubber-toggle", vec2(btnWidth, 0));
-}
-bool DrawResetButton(float btnWidth) {
-    return UI::Button(Icons::Refresh + "##scrubber-toggle", vec2(btnWidth, 0));
+    string s;
+    if (c !is null) {
+        if (c.ActionSlot1) s += "s1";
+        if (c.ActionSlot2) s += "s2";
+        if (c.ActionSlot3) s += "s3";
+        if (c.ActionSlot4) s += "s4";
+        if (c.ActionSlot5) s += "ak1";
+        if (c.ActionSlot6) s += "ak2";
+        if (c.ActionSlot7) s += "ak3";
+        if (c.ActionSlot8) s += "ak4";
+        if (c.ActionSlot9) s += "ak5";
+        if (c.ActionSlot0) s += "s0";
+    }
+    TextATFP(s);
 }
 void DrawScrubber() {
     if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
@@ -2782,7 +2798,7 @@ void DrawScrubber() {
         double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
         lastDraw_StartTime = uint(startTime);
         double t = (double(ps.Now) - startTime) + double(scrubberMgr.subSecondOffset);
-        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., ScrubberWindow::screen.x), 0., 1.)) * (GetCurrFontSize() / 16.) * UI::GetScale();
+        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., ScrubberWindow::screen.x), 0., 1.)) * ((S_FontSize == Font::Large ? 20. : S_FontSize == Font::Larger ? 26. : 16.) / 16.) * UI::GetScale();
         auto btnWidthFull = btnWidth + ScrubberWindow::spacing.x;
         float setProg = scrubberMgr.pauseAt;
         if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
@@ -2791,7 +2807,7 @@ void DrawScrubber() {
         bool clickTogglePause = false;
         bool expand = UI::Button(Icons::Expand + "##scrubber-expand", vec2(btnWidth, 0));
         UI::SameLine();
-        clickTogglePause = DrawPlayPauseButton(btnWidth) || clickTogglePause;
+        clickTogglePause = UI::Button((scrubberMgr.IsPaused ? Icons::Play : Icons::Pause) + "##scrubber-toggle", vec2(btnWidth, 0)) || clickTogglePause;
         UI::SameLine();
         auto nbBtns = 4;
         if (lastLoadedGhostRaceTime == 0 && mgr.Ghosts.Length > 0) lastLoadedGhostRaceTime = mgr.Ghosts[0].GhostModel.RaceTime;
@@ -2847,39 +2863,12 @@ void DrawScrubber() {
     UI::End();
     ScrubberWindow::AfterWindowEnd();
 }
-void DrawTextWithStroke(const vec2&in pos, const string&in text, vec4 textColor, float strokeWidth, vec4 strokeColor = vec4(0, 0, 0, 1)) {
-    nvg::FillColor(strokeColor);
-    for (float i = 0; i < nTextStrokeCopies; i++) {
-        float angle = TAU * float(i) / nTextStrokeCopies;
-        vec2 offs = vec2(Math::Sin(angle), Math::Cos(angle)) * strokeWidth;
-        nvg::Text(pos + offs, text);
-    }
-    nvg::FillColor(textColor);
-    nvg::Text(pos, text);
-}
 bool DrawUnlockTimelineButton(CSmArenaRulesMode@ ps) {
     UI::BeginDisabled(IsTimerUnlocked(ps) || IsPlayerDriving());
     auto ret = UI::Button("Unlock Timeline");
     if (ret) UnlockPlaygroundTimer(ps);
     UI::EndDisabled();
     return ret;
-}
-void DrawUnlockTimelinePromptWindow() {
-    if (!g_ShowUnlockTimerPrompt) return;
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    if (IsTimerUnlocked(ps)) {
-        g_ShowUnlockTimerPrompt = false;
-        return;
-    }
-    if (UI::Begin("G++ Timeline Unlock", g_ShowUnlockTimerPrompt)) {
-        UI::TextWrapped("You can unlock the timeline to skip forward in a ghost. \\$f80Experimental.\n\n\\$iNote: The button is disabled while you are driving. Spectate a ghost to enable the unlock button.\n");
-        if (IsTimerUnlocked(ps)) {
-            if (UI::Button("Close Window")) g_ShowUnlockTimerPrompt = false;
-        } else if (DrawUnlockTimelineButton(ps)) g_ShowUnlockTimerPrompt = false;
-        UI::Separator();
-        S_SuppressUnlockTimelinePrompt = UI::Checkbox("Don't remind me again?", S_SuppressUnlockTimelinePrompt);
-    }
-    UI::End();
 }
 void DrawValLabel(const string&in v, const string&in l) {
     UI::Text(l + ": ");
@@ -2922,37 +2911,6 @@ void ForceGhostAlphaLoop() {
             if (cp !is null && cp.Arena !is null && cp.Arena.Rules !is null) CSmArenaRules_SetGhostAlpha(cp.Arena.Rules, S_GhostOpacityTimeAttack);
         }
     }
-}
-string FormatInputSlots(TmInputChange@ c) {
-    if (c is null) return "";
-    string s;
-    if (c.ActionSlot1) s += "s1";
-    if (c.ActionSlot2) s += "s2";
-    if (c.ActionSlot3) s += "s3";
-    if (c.ActionSlot4) s += "s4";
-    if (c.ActionSlot5) s += "ak1";
-    if (c.ActionSlot6) s += "ak2";
-    if (c.ActionSlot7) s += "ak3";
-    if (c.ActionSlot8) s += "ak4";
-    if (c.ActionSlot9) s += "ak5";
-    if (c.ActionSlot0) s += "s0";
-    return s;
-}
-UI::Font@ GetCurrFont() {
-    if (S_FontSize == Font::Std) return g_fontStd;
-    if (S_FontSize == Font::Bold) return g_fontBold;
-    if (S_FontSize == Font::Large) return g_fontLarge;
-    if (S_FontSize == Font::Larger) return g_fontLarger;
-    if (S_FontSize == Font::Mono) return g_fontMono;
-    return g_fontStd;
-}
-float GetCurrFontSize() {
-    if (S_FontSize == Font::Std) return 16.;
-    if (S_FontSize == Font::Bold) return 16.;
-    if (S_FontSize == Font::Large) return 20.;
-    if (S_FontSize == Font::Larger) return 26.;
-    if (S_FontSize == Font::Mono) return 16.;
-    return 16.;
 }
 uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
     if (ps is null) return 0x0FF00000;
@@ -4227,7 +4185,7 @@ namespace ScrubberWindow {
         UI::PopFont();
     }
     void BeforeRender() {
-        UI::PushFont(GetCurrFont());
+        UI::PushFont(S_FontSize == Font::Bold ? g_fontBold : S_FontSize == Font::Large ? g_fontLarge : S_FontSize == Font::Larger ? g_fontLarger : S_FontSize == Font::Mono ? g_fontMono : g_fontStd);
         screen = vec2(Display::GetWidth(), Display::GetHeight());
         screenScaled = screen / UI::GetScale();
         spacing = UI::GetStyleVarVec2(UI::StyleVar::ItemSpacing);
