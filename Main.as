@@ -1387,7 +1387,7 @@ class PlayersTab : Tab {
         UI::BeginDisabled(loadingWsid);
         UI::SetNextItemWidth(UI::GetWindowContentRegionWidth() * .5);
         m_PlayerFilter = UI::InputText("Filter", m_PlayerFilter, changed);
-        if (m_PlayerFilter.Length == 36 && IsWSID(m_PlayerFilter)) {
+        if (m_PlayerFilter.Length == 36 && m_PlayerFilter[8] == 0x2d && m_PlayerFilter[13] == 0x2d && m_PlayerFilter[18] == 0x2d && m_PlayerFilter[23] == 0x2d) {
             UI::SameLine();
             if (UI::Button(Icons::Plus + "##add-wsid")) startnew(CoroutineFuncUserdataString(this.AddWSID), m_PlayerFilter);
         }
@@ -2269,7 +2269,11 @@ void Main() {
     Dev::InterceptProc("CGamePlaygroundUIConfig", "Spectator_SetForcedTarget_Ghost", _Spectator_SetForcedTarget_Ghost);
     Dev::InterceptProc("CGameScriptHandlerPlaygroundInterface", "CloseInGameMenu", _CGSHPI_CloseInGameMenu);
     startnew(InitGP);
-    startnew(LoadFonts);
+    @g_fontStd = UI::LoadFont("DroidSans.ttf", 16.);
+    @g_fontBold = UI::LoadFont("DroidSans-bold.ttf");
+    @g_fontLarge = UI::LoadFont("DroidSans.ttf", 20.);
+    @g_fontLarger = UI::LoadFont("DroidSans.ttf", 26.);
+    @g_fontMono = UI::LoadFont("DroidSansMono.ttf", 16.);
     startnew(OnUpdatedGpsScrubbingSetting);
     if (GetApp().PlaygroundScript !is null) {
         trace('in playground! getting current values');
@@ -2305,7 +2309,25 @@ void Render() {
     if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
     if (S_DrawLetterboxBars) {
         if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
-        if (lbAnimMgr.Update(IsSpectatingGhost())) nvg_DrawLetterbox(lbAnimMgr.animOut);
+        if (lbAnimMgr.Update(IsSpectatingGhost())) {
+            float screenH = Display::GetHeight();
+            float screenW = Display::GetWidth();
+            float lbHeight = lbPctFromEdge * screenH;
+            nvg::Reset();
+            nvg::BeginPath();
+            nvg::FillColor(vec4(0, 0, 0, 1));
+            nvg::Rect(vec2(0, Math::Lerp(-lbHeight, 0, lbAnimMgr.animOut)), vec2(screenW, lbHeight));
+            nvg::Fill();
+            nvg::ClosePath();
+            nvg::BeginPath();
+            nvg::FillColor(vec4(0, 0, 0, 1));
+            nvg::Rect(vec2(0, Math::Lerp(screenH, screenH - lbHeight, lbAnimMgr.animOut)), vec2(screenW, lbHeight));
+            nvg::Fill();
+            nvg::ClosePath();
+            nvg::BeginPath();
+            nvg::Rect(vec2(-100), vec2(0));
+            nvg::ClosePath();
+        }
     }
     DrawScrubber();
     if (LoadingGhosts_Loading > 0) {
@@ -3033,33 +3055,13 @@ bool IsTimeAttackDebounced(CTrackManiaNetworkServerInfo@ si) {
 bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
     return ps is null ? false : ps.Now >= UNLOCK_TIMER_AMOUNT;
 }
-bool IsWSID(const string&in wsid) {
-    return wsid.Length == 36 && wsid[8] == 0x2d && wsid[13] == 0x2d && wsid[18] == 0x2d && wsid[23] == 0x2d;
-}
-void LoadFonts() {
-    @g_fontStd = UI::LoadFont("DroidSans.ttf", 16.);
-    @g_fontBold = UI::LoadFont("DroidSans-bold.ttf");
-    @g_fontLarge = UI::LoadFont("DroidSans.ttf", 20.);
-    @g_fontLarger = UI::LoadFont("DroidSans.ttf", 26.);
-    @g_fontMono = UI::LoadFont("DroidSansMono.ttf", 16.);
-}
 void LoadGhostsNear(uint time, uint nbGhosts) {
     isLoadingGhosts = true;
     startnew(_LoadGhostsNear, array<uint> = { time, nbGhosts });
 }
-void LoadingGhosts_GhostDone(uint nbGhosts) {
-    LoadingGhosts_NbDone += nbGhosts;
-}
 void LoadingGhosts_GhostError(uint nbGhosts) {
     LoadingGhosts_NbError += nbGhosts;
     LoadingGhosts_NbTotal -= nbGhosts;
-}
-void LoadingGhosts_LodingDone() {
-    startnew(_LoadingDoneCoro);
-}
-void LoadingGhosts_New(uint nbGhosts) {
-    LoadingGhosts_Loading++;
-    LoadingGhosts_NbTotal += nbGhosts;
 }
 void log_debug(const string&in msg) {
     if (S_LogLevel >= LogLevel::Debug) trace("[DEBUG] " + msg);
@@ -3130,10 +3132,6 @@ void ML_PG_Callback(ref@ r) {
     GPSScrubbing::Update();
     if (GetApp().PlaygroundScript !is null) scrubberMgr.Update();
 }
-uint Network_GetPlaygroundTime() {
-    auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
-    return pcsapi is null ? 0 : pcsapi.GameTime;
-}
 void Notify(const string&in msg) {
     UI::ShowNotification(Meta::ExecutingPlugin().Name, msg);
     trace("Notified: " + msg);
@@ -3149,25 +3147,6 @@ void NotifySuccess(const string&in msg) {
 void NotifyWarning(const string&in msg, const int time = 12000) {
     warn(msg);
     UI::ShowNotification(Meta::ExecutingPlugin().Name + ": Warning", msg, vec4(.7, .4, .1, .3), time);
-}
-void nvg_DrawLetterbox(float t) {
-    float screenH = Display::GetHeight();
-    float screenW = Display::GetWidth();
-    float lbHeight = lbPctFromEdge * screenH;
-    nvg::Reset();
-    nvg::BeginPath();
-    nvg::FillColor(vec4(0, 0, 0, 1));
-    nvg::Rect(vec2(0, Math::Lerp(-lbHeight, 0, t)), vec2(screenW, lbHeight));
-    nvg::Fill();
-    nvg::ClosePath();
-    nvg::BeginPath();
-    nvg::FillColor(vec4(0, 0, 0, 1));
-    nvg::Rect(vec2(0, Math::Lerp(screenH, screenH - lbHeight, t)), vec2(screenW, lbHeight));
-    nvg::Fill();
-    nvg::ClosePath();
-    nvg::BeginPath();
-    nvg::Rect(vec2(-100), vec2(0));
-    nvg::ClosePath();
 }
 void OnUpdatedGpsScrubbingSetting() {
     Hook_UpdateMediatrackerClipCurrentTime.SetApplied(S_EnableGPSScrubbing);
@@ -3841,19 +3820,21 @@ namespace Core {
         }
         MwId instId = ps.GhostMgr.Ghost_Add(task.Ghost, S_UseGhostLayer);
         print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
-        LoadingGhosts_GhostDone(1);
+        LoadingGhosts_NbDone++;
     }
     void LoadGhostOfPlayer(const string&in wsid, const string&in uid, const string&in name = "") {
-        LoadingGhosts_New(1);
+        LoadingGhosts_Loading++;
+        LoadingGhosts_NbTotal++;
         auto recs = GetMapPlayerListRecordList({ wsid }, uid);
         if (recs is null || recs.Length == 0) {
             NotifyWarning("Could not load ghost of " + (name.Length > 0 ? name : wsid) + ". (It might not exist.)");
             LoadingGhosts_GhostError(1);
         } else LoadGhostFromUrl(recs[0].FileName, recs[0].ReplayUrl);
-        LoadingGhosts_LodingDone();
+        startnew(_LoadingDoneCoro);
     }
     void LoadGhostOfPlayers(string[]@ wsids, const string&in uid) {
-        LoadingGhosts_New(wsids.Length);
+        LoadingGhosts_Loading++;
+        LoadingGhosts_NbTotal += wsids.Length;
         log_trace('Getting ghosts for ' + wsids.Length + ' players');
         auto recs = GetMapPlayerListRecordList(wsids, uid);
         if (recs is null || recs.Length == 0) {
@@ -3863,7 +3844,7 @@ namespace Core {
             log_trace('Found ' + recs.Length + ' ghosts for ' + wsids.Length + ' players');
             LoadGhostsAsync(recs);
         }
-        LoadingGhosts_LodingDone();
+        startnew(_LoadingDoneCoro);
     }
     void LoadGhostsAsync(CMapRecord@[]@ recs) {
         awaitable@[] coros;
@@ -4207,9 +4188,9 @@ namespace GPSScrubbing {
         return false;
     }
     void DrawGpsScrubber_Inner(CGameCtnMediaClipPlayer@ clipPlayer) {
-        double startTime = Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
-        uint pgNow = Network_GetPlaygroundTime();
-        double t = pgNow - startTime;
+        auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
+        uint pgNow = pcsapi is null ? 0 : pcsapi.GameTime;
+        double t = pgNow - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
         float scrubberWidth = UI::GetContentRegionAvail().x;
         float setWidth = scrubberWidth / UI::GetScale();
         UI::SetNextItemWidth(setWidth);
