@@ -2488,7 +2488,7 @@ void OverrideGameSafetyCheck_Settings() {
     }
 }
 void _LoadGhostsNear(ref@ r) {
-    auto args = cast<array<uint>>(r);
+    auto args = cast<uint[]>(r);
     if (g_GhostFinder is null) return;
     Json::Value@[] found;
     auto path = '/map/' + g_GhostFinder.uid + '/' + args[0] + '/refresh';
@@ -2993,7 +2993,7 @@ string[] GetGhostClipPlayerDebugValues(CGameCtnMediaClipPlayer@ player) {
     if (player is null) return { "not found" };
     return { "totalTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME)), "curTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME)), "doMotionInterp:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP)), "doDeltaAdvance:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE)), "1B0: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_1), "318: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_2), "33C: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3), "CanPause:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_IS_PLAYING)) };
 }
-array<CMapRecord@>@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUid) {
+CMapRecord@[]@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUid) {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     MwFastBuffer<wstring> wsidsBuf;
     for (uint i = 0; i < wsids.Length; i++) wsidsBuf.Add(wsids[i]);
@@ -3930,10 +3930,10 @@ namespace Ghosts_PP {
     void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, uint startTime) {
         ::Call_Ghosts_SetStartTime(ps, startTime);
     }
-    array<CGameCtnGhost@>@ GetCurrentGhosts(CGameCtnApp@ app) {
+    CGameCtnGhost@[]@ GetCurrentGhosts(CGameCtnApp@ app) {
         auto mgr = Get(app);
         if (mgr is null) return null;
-        array<CGameCtnGhost@> ghosts;
+        CGameCtnGhost@[] ghosts;
         for (uint i = 0; i < mgr.Ghosts.Length; i++) ghosts.InsertLast(mgr.Ghosts[i].GhostModel);
         return ghosts;
     }
@@ -3954,7 +3954,7 @@ namespace Ghosts_PP {
         GhostInputsParser parser(ghost);
         while (parser.tickIx < parser.ticks) parser.ParseTick();
         auto data = parser.inputs;
-        IInputChange@[] ret = array<IInputChange@>(data.Length);
+        auto ret = array<IInputChange@>(data.Length);
         for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
         return ret;
     }
@@ -3964,7 +3964,7 @@ namespace Ghosts_PP {
             if (parser.ParseChunk(budgetMs)) break;
             yield();
         }
-        IInputChange@[] ret = array<IInputChange@>(parser.inputs.Length);
+        auto ret = array<IInputChange@>(parser.inputs.Length);
         auto @data = parser.inputs;
         for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
         return ret;
