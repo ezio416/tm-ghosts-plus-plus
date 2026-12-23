@@ -970,7 +970,7 @@ class HookHelper {
         Unapply();
     }
     void _RegisterUnhookCall() {
-        RegisterUnhookFunction(UnapplyHookFn(this.Unapply));
+        unapplyHookFns.InsertLast(UnapplyHookFn(this.Unapply));
     }
     bool Apply() {
         if (hookInfo !is null) return false;
@@ -3109,10 +3109,17 @@ void MapCoro() {
     s_currMap = CurrentMap;
     while (true) {
         sleep(273);
-        if (s_currMap != CurrentMap) {
-            s_currMap = CurrentMap;
-            startnew(OnMapChange);
-        }
+        if (s_currMap == CurrentMap) continue;
+        s_currMap = CurrentMap;
+        lastSpectatedGhostRaceTime = 0;
+        lastLoadedGhostRaceTime = 0;
+        maxTime = 0.;
+        if (s_currMap.Length > 0) @g_GhostFinder = GhostFinder();
+        if (tabs is null) return;
+        for (uint i = 0; i < tabs.Length; i++) tabs[i].OnMapChange();
+        if (scrubberMgr is null) return;
+        scrubberMgr.ResetAll();
+        EngineSounds::Unapply();
     }
 }
 bool MatchFilter(const string&in filter, const string&in text) {
@@ -3162,24 +3169,9 @@ void nvg_DrawLetterbox(float t) {
     nvg::Rect(vec2(-100), vec2(0));
     nvg::ClosePath();
 }
-void OnMapChange() {
-    lastSpectatedGhostRaceTime = 0;
-    lastLoadedGhostRaceTime = 0;
-    maxTime = 0.;
-    if (s_currMap.Length > 0) @g_GhostFinder = GhostFinder();
-    if (tabs is null) return;
-    for (uint i = 0; i < tabs.Length; i++) tabs[i].OnMapChange();
-    if (scrubberMgr is null) return;
-    scrubberMgr.ResetAll();
-    EngineSounds::Unapply();
-}
 void OnUpdatedGpsScrubbingSetting() {
     Hook_UpdateMediatrackerClipCurrentTime.SetApplied(S_EnableGPSScrubbing);
     if (!S_EnableGPSScrubbing) GPSScrubbing::_SetActiveClip(null);
-}
-void RegisterUnhookFunction(UnapplyHookFn@ fn) {
-    if (fn is null) throw("null fn passted to reg unhook fn");
-    unapplyHookFns.InsertLast(fn);
 }
 void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, float value, int fillDir = 0, bool drawPct = false) {
     vec4 borderColor = Setting_Keyboard_BorderColor;
