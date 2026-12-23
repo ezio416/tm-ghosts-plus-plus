@@ -5132,14 +5132,11 @@ namespace Ghosts_PP {
         parser.ParseAllAsync(budgetMs);
         IInputChange@[] ret = array<IInputChange@>(parser.inputs.Length);
         auto @data = parser.inputs;
-        for (uint i = 0; i < data.Length; i++) {
-            ret.InsertLast(data[i]);
-        }
+        for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
         return ret;
     }
     uint GetGhostVisEntityId(NGameGhostClips_SClipPlayerGhost@ g) {
-        if (g is null) return 0x0FF00000;
-        return ::Dev::GetOffsetUint32(g, 0x0);
+        return (g is null) ? 0x0FF00000 : ::Dev::GetOffsetUint32(g, 0x0);
     }
     NGameGhostClips_SClipPlayerGhost@ GetLaunchedCpGhost(NGameGhostClips_SMgr@ mgr) {
         auto ix = GetLaunchedCpGhostIx(mgr);
@@ -5154,18 +5151,7 @@ namespace Ghosts_PP {
     int GetLaunchedCpGhostIx(NGameGhostClips_SMgr@ mgr) {
         if (mgr is null) return -1;
         auto pbClip = GhostClipsMgr::GetPBClipPlayer(mgr);
-        if (pbClip is null || pbClip.Clip is null) return -1;
-        auto clip = pbClip.Clip;
-        if (clip.Tracks.Length == 0) return -1;
-        auto pbTrack = clip.Tracks[0];
-        auto nbGhosts = mgr.Ghosts.Length;
-        for (uint i = 0; i < nbGhosts; i++) {
-            auto ghost = mgr.Ghosts[i];
-            auto track = ghost.Clip.Tracks[0];
-            if (track is pbTrack) {
-                return int(i);
-            }
-        }
+        if (pbClip !is null && pbClip.Clip !is null && pbClip.Clip.Tracks.Length > 0) for (uint i = 0; i < mgr.Ghosts.Length; i++) if (mgr.Ghosts[i].Clip.Tracks[0] is pbClip.Clip.Tracks[0]) return int(i);
         return -1;
     }
     uint GetSpectatingGhostInstanceId(CGameCtnApp@ app) {
@@ -5194,25 +5180,20 @@ namespace GPSScrubbing {
     float              _lastScrub_max              = 0;
     float              _lastScrub_t                = 0;
     bool get_Active() {
-        if (!S_EnableGPSScrubbing) return false;
         auto app = GetApp();
-        if (!CheckMapHasGPS(app.RootMap)) return false;
-        if (!IsPlayerDriving()) return false;
+        if (!S_EnableGPSScrubbing || !CheckMapHasGPS(app.RootMap) || !IsPlayerDriving()) return false;
         auto clipPlayer = GetCurrPgMediaClipPlayer(app);
-        if (clipPlayer is null) return false;
-        auto clip = clipPlayer.Clip;
-        if (clip is null) return false;
+        if (clipPlayer is null || clipPlayer.Clip is null) return false;
         if (ClipPlayer_GetTimeSpeed3(clipPlayer) == 0.0) {
             _SetActiveClip(null);
             return false;
         }
-        if (clip is _activeClip) return _lastActiveClipWasGPS;
-        _SetActiveClip(clip);
+        if (clipPlayer.Clip is _activeClip) return _lastActiveClipWasGPS;
+        _SetActiveClip(clipPlayer.Clip);
         return _lastActiveClipWasGPS;
     }
     bool _DoesMapHaveGPS(CGameCtnChallenge@ map) {
-        if (map is null) return false;
-        return CanFindInGameMTForGPS(map.ClipGroupInGame);
+        return map !is null && CanFindInGameMTForGPS(map.ClipGroupInGame);
     }
     void _SetActiveClip(CGameCtnMediaClip@ clip) {
         if (clip is _activeClip) return;
@@ -5223,76 +5204,28 @@ namespace GPSScrubbing {
         _activeClipDuration = Clip_GetDuration(_activeClip);
     }
     bool CanFindGPSInClip(CGameCtnMediaClip@ clip, bool checkGhostAndCam = false) {
-        if (clip is null) return false;
-        if (checkGhostAndCam) {
-            if (!ClipHasBothGhostAndCam(clip)) {
-                return false;
-            }
-        }
-        if (string(clip.Name).ToLower().Contains("gps")) {
-            return true;
-        }
-        for (uint i = 0; i < clip.Tracks.Length; i++) {
-            auto track = clip.Tracks[i];
-            if (track is null) continue;
-            bool trackNameIncludesGPS = string(track.Name).ToLower().Contains("gps");
-            if (trackNameIncludesGPS) {
-                return true;
-            }
-            if (CanFindGPSInTrack(clip, track)) {
-                return true;
-            }
-        }
+        if (clip is null || (checkGhostAndCam && !ClipHasBothGhostAndCam(clip))) return false;
+        if (string(clip.Name).ToLower().Contains("gps")) return true;
+        for (uint i = 0; i < clip.Tracks.Length; i++) if (clip.Tracks[i] !is null && string(clip.Tracks[i].Name).ToLower().Contains("gps") || CanFindGPSInTrack(clip.Tracks[i])) return true;
         return false;
     }
     bool CanFindGPSInTextBlock(CGameCtnMediaBlockText@ block) {
-        if (block is null) return false;
-        return string(block.Text).ToLower().Contains("gps");
+        return block !is null && string(block.Text).ToLower().Contains("gps");
     }
-    bool CanFindGPSInTrack(CGameCtnMediaClip@ clip, CGameCtnMediaTrack@ track) {
-        if (track is null) return false;
-        for (uint i = 0; i < track.Blocks.Length; i++) {
-            auto block = track.Blocks[i];
-            if (block is null) continue;
-            auto textBlock = cast<CGameCtnMediaBlockText>(block);
-            auto entBlock = cast<CGameCtnMediaBlockEntity>(block);
-            if (CanFindGPSInTextBlock(textBlock)) {
-                return true;
-            }
-            if (CanFindGPSInEntityBlock(entBlock, clip)) {
-                return true;
-            }
-        }
+    bool CanFindGPSInTrack(CGameCtnMediaTrack@ track) {
+        if (track !is null) for (uint i = 0; i < track.Blocks.Length; i++) if (track.Blocks[i] !is null && (CanFindGPSInTextBlock(cast<CGameCtnMediaBlockText>(track.Blocks[i])) || CanFindGPSInEntityBlock(cast<CGameCtnMediaBlockEntity>(track.Blocks[i])))) return true;
         return false;
     }
-    bool CanFindGPSInEntityBlock(CGameCtnMediaBlockEntity@ block, CGameCtnMediaClip@ clip) {
+    bool CanFindGPSInEntityBlock(CGameCtnMediaBlockEntity@ block) {
         if (block is null) return false;
         auto nickName = Dev::GetOffsetString(block, 0x68);
-        if (string(nickName).ToLower().Contains("gps")) {
-            return true;
-        }
+        if (nickName.ToLower().Contains("gps")) return true;
         float nnAsFloat;
-        if (Text::TryParseFloat(nickName, nnAsFloat)) {
-            auto ghostTimeLtEqAuthorTime = uint(nnAsFloat) <= _lastMapAuthorTime + 5000;
-            if (ghostTimeLtEqAuthorTime) {
-                return true;
-            }
-        }
-        auto raceTimeLtEqAuthorTime = Dev::GetOffsetUint32(block, 0x7C) <= _lastMapAuthorTime + 5000;
-        if (raceTimeLtEqAuthorTime) {
-            return true;
-        }
-        return false;
+        if (Text::TryParseFloat(nickName, nnAsFloat) && uint(nnAsFloat) <= _lastMapAuthorTime + 5000) return true;
+        return Dev::GetOffsetUint32(block, 0x7C) <= _lastMapAuthorTime + 5000;
     }
     bool CanFindInGameMTForGPS(CGameCtnMediaClipGroup@ clipGroup) {
-        if (clipGroup is null) return false;
-        for (uint i = 0; i < clipGroup.Clips.Length; i++) {
-            auto clip = clipGroup.Clips[i];
-            if (clip is null) continue;
-            if (CanFindGPSInClip(clip)) {
-                return true;
-            }
-        }
+        if (clipGroup !is null) for (uint i = 0; i < clipGroup.Clips.Length; i++) if (clipGroup.Clips[i] !is null && CanFindGPSInClip(clipGroup.Clips[i])) return true;
         return false;
     }
     bool CheckMapHasGPS(CGameCtnChallenge@ map) {
@@ -5310,28 +5243,19 @@ namespace GPSScrubbing {
     float Clip_GetDuration(CGameCtnMediaClip@ clip) {
         if (clip is null) return 0;
         float maxEnd = 0;
-        for (uint i = 0; i < _activeClip.Tracks.Length; i++) {
-            auto track = _activeClip.Tracks[i];
-            if (track is null || track.Blocks.Length == 0) continue;
-            maxEnd = Math::Max(track.Blocks[track.Blocks.Length - 1].End, maxEnd);
-        }
+        for (uint i = 0; i < _activeClip.Tracks.Length; i++) if (_activeClip.Tracks[i] !is null && _activeClip.Tracks[i].Blocks.Length > 0) maxEnd = Math::Max(_activeClip.Tracks[i].Blocks[_activeClip.Tracks[i].Blocks.Length - 1].End, maxEnd);
         return maxEnd;
     }
     bool ClipHasBothGhostAndCam(CGameCtnMediaClip@ clip) {
-        if (!ClipHasGhost(clip)) return false;
-        if (!ClipHasCam(clip)) return false;
-        return true;
+        return ClipHasGhost(clip) && ClipHasCam(clip);
     }
     bool ClipHasCam(CGameCtnMediaClip@ clip) {
         if (clip is null) return false;
         for (uint i = 0; i < clip.Tracks.Length; i++) {
-            auto track = clip.Tracks[i];
-            if (track is null) continue;
-            for (uint j = 0; j < track.Blocks.Length; j++) {
-                auto block = track.Blocks[j];
-                if (block is null) continue;
-                auto camBlock = cast<CGameCtnMediaBlockCamera>(block);
-                if (camBlock is null) break;
+            if (clip.Tracks[i] is null) continue;
+            for (uint j = 0; j < clip.Tracks[i].Blocks.Length; j++) {
+                if (clip.Tracks[i].Blocks[j] is null) continue;
+                if (cast<CGameCtnMediaBlockCamera>(clip.Tracks[i].Blocks[j]) is null) break;
                 return true;
             }
         }
@@ -5340,13 +5264,10 @@ namespace GPSScrubbing {
     bool ClipHasGhost(CGameCtnMediaClip@ clip) {
         if (clip is null) return false;
         for (uint i = 0; i < clip.Tracks.Length; i++) {
-            auto track = clip.Tracks[i];
-            if (track is null) continue;
-            for (uint j = 0; j < track.Blocks.Length; j++) {
-                auto block = track.Blocks[j];
-                if (block is null) continue;
-                auto entBlock = cast<CGameCtnMediaBlockEntity>(block);
-                if (entBlock is null) break;
+            if (clip.Tracks[i] is null) continue;
+            for (uint j = 0; j < clip.Tracks[i].Blocks.Length; j++) {
+                if (clip.Tracks[i].Blocks[j] is null) continue;
+                if (cast<CGameCtnMediaBlockEntity>(clip.Tracks[i].Blocks[j]) is null) break;
                 return true;
             }
         }
@@ -5377,26 +5298,18 @@ namespace GPSScrubbing {
         }
     }
     void DrawScrubber() {
-        auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
         ScrubberWindow::BeforeRender();
         ScrubberWindow::SetUpWindow();
-        if (UI::Begin("gpsscrub", ScrubberWindow::WindowFlags)) {
-            DrawGpsScrubber_Inner(clipPlayer);
-        }
+        if (UI::Begin("gpsscrub", ScrubberWindow::WindowFlags)) DrawGpsScrubber_Inner(GetCurrPgMediaClipPlayer(GetApp()));
         UI::End();
         ScrubberWindow::AfterWindowEnd();
-        bool showInputs = S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden);
-        if (showInputs) {
+        if (S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)) {
             auto visId = GameCamera().CurrVehicleVisId;
-            if (visId < 0x0F000000 && visId & 0x04000000 != 0) {
-                DrawInputsForVisId(visId);
-            }
+            if (visId < 0x0F000000 && visId & 0x04000000 != 0) DrawInputsForVisId(visId);
         }
     }
     CGameCtnMediaClipPlayer@ GetCurrPgMediaClipPlayer(CGameCtnApp@ app) {
-        if (app.CurrentPlayground is null) return null;
-        if (app.CurrentPlayground.GameTerminals.Length < 1) return null;
-        return app.CurrentPlayground.GameTerminals[0].MediaClipPlayer;
+        return (app.CurrentPlayground !is null && app.CurrentPlayground.GameTerminals.Length > 0) ? app.CurrentPlayground.GameTerminals[0].MediaClipPlayer : null;
     }
     void RequestSetClipPlayerTime(float time) {
         _hasClipTimeToSet = true;
@@ -5433,11 +5346,8 @@ namespace Inputs {
     }
     void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, float value, int fillDir = 0, bool drawPct = false) {
         vec4 borderColor = Setting_Keyboard_BorderColor;
-        if (fillDir == 0) {
-            borderColor.w *= Math::Abs(value) > 0.1f ? 1.0f : Setting_Keyboard_InactiveAlpha;
-        } else {
-            borderColor.w *= Math::Lerp(Setting_Keyboard_InactiveAlpha, 1.0f, value);
-        }
+        if (fillDir == 0) borderColor.w *= Math::Abs(value) > 0.1f ? 1.0f : Setting_Keyboard_InactiveAlpha;
+        else borderColor.w *= Math::Lerp(Setting_Keyboard_InactiveAlpha, 1.0f, value);
         nvg::BeginPath();
         nvg::StrokeWidth(Setting_Keyboard_BorderWidth);
         switch (Setting_Keyboard_Shape) {
@@ -5447,7 +5357,6 @@ namespace Inputs {
                 break;
             case KeyboardShape::Ellipse:
                 nvg::Ellipse(pos + size / 2, size.x / 2, size.y / 2);
-                break;
         }
         nvg::FillColor(Setting_Keyboard_EmptyFillColor);
         nvg::Fill();
@@ -5481,7 +5390,7 @@ namespace Inputs {
     }
 }
 namespace KinematicsControl {
-    MemPatcher kinematicsControlPatch("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", {0}, {"90 90 90 90 90 90"});
+    MemPatcher kinematicsControlPatch("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
     bool get_IsApplied() {
         return kinematicsControlPatch.IsApplied;
     }
@@ -5489,19 +5398,17 @@ namespace KinematicsControl {
         kinematicsControlPatch.IsApplied = value;
     }
     void SetKinematicsTime(CGameCtnApp@ app, uint newSceneTime) {
-        if (app is null || app.GameScene is null) return;
-        Dev::SetOffset(app.GameScene, O_GAMESSCENE_TIME, newSceneTime);
+        if (app !is null && app.GameScene !is null) Dev::SetOffset(app.GameScene, O_GAMESSCENE_TIME, newSceneTime);
     }
 }
 namespace Live {
-    Json::Value@ GetMapRecords(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length=5, uint offset=0) {
+    Json::Value@ GetMapRecords(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length = 5, uint offset = 0) {
         string qParams = onlyWorld ? "?onlyWorld=true" : "";
         if (onlyWorld) qParams += "&" + LengthAndOffset(length, offset);
         return CallLiveApiPath("/api/token/leaderboard/group/" + seasonUid + "/map/" + mapUid + "/top" + qParams);
     }
-    Json::Value@ GetMapRecordsMeat(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length=5, uint offset=0) {
-        auto resp = GetMapRecords(seasonUid, mapUid, onlyWorld, length, offset);
-        return resp['tops'][0]['top'];
+    Json::Value@ GetMapRecordsMeat(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length = 5, uint offset = 0) {
+        return GetMapRecords(seasonUid, mapUid, onlyWorld, length, offset)['tops'][0]['top'];
     }
 }
 namespace NodPtrs {
@@ -5528,8 +5435,8 @@ namespace NoFlashCar {
     const uint16 Set338P2Offset = 4;
     const string Set338Pattern1 = "03 00 00 F3 0F 11 91 ?? 03 00 00 76";
     const string Set338Pattern2 = "CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3";
-    MemPatcher MP_Set338Pattern1 = MemPatcher(Set338Pattern1, {Set338P1Offset}, {"90 90 90 90 90 90 90 90"});
-    MemPatcher MP_Set338Pattern2 = MemPatcher(Set338Pattern2, {Set338P2Offset}, {"90 90 90 90 90 90 90 90"});
+    MemPatcher MP_Set338Pattern1 = MemPatcher(Set338Pattern1, { Set338P1Offset }, { "90 90 90 90 90 90 90 90" });
+    MemPatcher MP_Set338Pattern2 = MemPatcher(Set338Pattern2, { Set338P2Offset }, { "90 90 90 90 90 90 90 90" });
     bool get_IsApplied() {
         return MP_Set338Pattern1.IsApplied && MP_Set338Pattern2.IsApplied;
     }
