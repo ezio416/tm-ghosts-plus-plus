@@ -1493,7 +1493,7 @@ class PlayersTab : Tab {
         string wsid = j['wsid'];
         auto names = j['names'].GetKeys();
         Update_ML_SetGhostLoading(wsid);
-        Core::LoadGhostOfPlayer(wsid, s_currMap, Text::Join(names, ", "));
+        LoadGhostOfPlayer(wsid, s_currMap, Text::Join(names, ", "));
         Update_ML_SetGhostLoaded(wsid);
     }
     void OnClickFindGhost(Json::Value@ j) {
@@ -2282,7 +2282,7 @@ class UrlTab : Tab {
         loading = true;
         string url = m_URL;
         log_info("Loading ghost from URL: " + url);
-        Core::LoadGhostFromUrl(url, url);
+        LoadGhostFromUrl(url, url);
         m_URL = "";
         loading = false;
     }
@@ -2993,6 +2993,22 @@ string[] GetGhostClipPlayerDebugValues(CGameCtnMediaClipPlayer@ player) {
     if (player is null) return { "not found" };
     return { "totalTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME)), "curTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME)), "doMotionInterp:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP)), "doDeltaAdvance:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE)), "1B0: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_1), "318: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_2), "33C: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3), "CanPause:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_IS_PLAYING)) };
 }
+array<CMapRecord@>@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUid) {
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+    MwFastBuffer<wstring> wsidsBuf;
+    for (uint i = 0; i < wsids.Length; i++) wsidsBuf.Add(wsids[i]);
+    auto resp = ps.ScoreMgr.Map_GetPlayerListRecordList(ps.UserMgr.Users[0].Id, wsidsBuf, mapUid, "PersonalBest", "", "TimeAttack", "");
+    WaitAndClearTaskLater(resp, ps.ScoreMgr);
+    if (resp.HasFailed || !resp.HasSucceeded) {
+        log_warn('GetMapPlayerListRecordList failed: ' + resp.ErrorCode + ", " + resp.ErrorType + ", " + resp.ErrorDescription);
+        return null;
+    }
+    CMapRecord@[] ret;
+    log_debug('GetMapPlayerListRecordList found ' + resp.MapRecordList.Length + ' records for ' + wsidsBuf.Length + ' players.');
+    log_debug('wsids: ' + Text::Join(wsids, ','));
+    for (uint i = 0; i < resp.MapRecordList.Length; i++) ret.InsertLast(resp.MapRecordList[i]);
+    return ret;
+}
 uint16 GetOffset(const string&in className, const string&in memberName) {
     return Reflection::GetType(className).GetMember(memberName).Offset;
 }
@@ -3051,6 +3067,52 @@ bool IsSpectatingGhost(CGamePlaygroundScript@ ps = null) {
 }
 bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
     return ps is null ? false : ps.Now >= UNLOCK_TIMER_AMOUNT;
+}
+void LoadGhostAsync(ref@ r) {
+    auto args = cast<string[]>(r);
+    LoadGhostFromUrl(args[0], args[1]);
+}
+void LoadGhostFromUrl(const string&in filename, const string&in url) {
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+    auto task = ps.DataFileMgr.Ghost_Download(filename, url);
+    WaitAndClearTaskLater(task, ps.DataFileMgr);
+    if (task.HasFailed || !task.HasSucceeded) {
+        log_warn('Ghost_Download failed: ' + task.ErrorCode + ", " + task.ErrorType + ", " + task.ErrorDescription);
+        LoadingGhosts_GhostError(1);
+        return;
+    }
+    MwId instId = ps.GhostMgr.Ghost_Add(task.Ghost, S_UseGhostLayer);
+    print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
+    LoadingGhosts_NbDone++;
+}
+void LoadGhostOfPlayer(const string&in wsid, const string&in uid, const string&in name = "") {
+    LoadingGhosts_Loading++;
+    LoadingGhosts_NbTotal++;
+    auto recs = GetMapPlayerListRecordList({ wsid }, uid);
+    if (recs is null || recs.Length == 0) {
+        NotifyWarning("Could not load ghost of " + (name.Length > 0 ? name : wsid) + ". (It might not exist.)");
+        LoadingGhosts_GhostError(1);
+    } else LoadGhostFromUrl(recs[0].FileName, recs[0].ReplayUrl);
+    startnew(_LoadingDoneCoro);
+}
+void LoadGhostOfPlayers(string[]@ wsids, const string&in uid) {
+    LoadingGhosts_Loading++;
+    LoadingGhosts_NbTotal += wsids.Length;
+    log_trace('Getting ghosts for ' + wsids.Length + ' players');
+    auto recs = GetMapPlayerListRecordList(wsids, uid);
+    if (recs is null || recs.Length == 0) {
+        NotifyWarning("Could not load ghosts for " + Text::Join(wsids, ', '));
+        LoadingGhosts_GhostError(wsids.Length);
+    } else {
+        log_trace('Found ' + recs.Length + ' ghosts for ' + wsids.Length + ' players');
+        LoadGhostsAsync(recs);
+    }
+    startnew(_LoadingDoneCoro);
+}
+void LoadGhostsAsync(CMapRecord@[]@ recs) {
+    awaitable@[] coros;
+    for (uint i = 0; i < recs.Length; i++) coros.InsertLast(startnew(LoadGhostAsync, array<string> = { string(recs[i].FileName), recs[i].ReplayUrl }));
+    await(coros);
 }
 void LoadGhostsNear(uint time, uint nbGhosts) {
     isLoadingGhosts = true;
@@ -3697,7 +3759,7 @@ namespace Cache {
         if (Ghosts.Exists(key)) {
             auto j = GetGhost(key);
             Update_ML_SetGhostLoading(j['wsid']);
-            Core::LoadGhostFromUrl(j['fileName'], GetGhostLocalURL(key));
+            LoadGhostFromUrl(j['fileName'], GetGhostLocalURL(key));
             Update_ML_SetGhostLoaded(j['wsid']);
             NotifySuccess("Loaded ghost.");
         } else NotifyWarning("Ghost not in cache.");
@@ -3800,70 +3862,6 @@ namespace CameraPolish {
             lastLoc = Dev::ReadIso4(rdx);
             lastFov = Dev::ReadVec2(rdx + 0x30);
         } else warn_every_60_s("CameraPolish: entId is not valid: " + Text::Format("%08x", entId));
-    }
-}
-namespace Core {
-    array<CMapRecord@>@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUid) {
-        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        MwFastBuffer<wstring> wsidsBuf;
-        for (uint i = 0; i < wsids.Length; i++) wsidsBuf.Add(wsids[i]);
-        auto resp = ps.ScoreMgr.Map_GetPlayerListRecordList(ps.UserMgr.Users[0].Id, wsidsBuf, mapUid, "PersonalBest", "", "TimeAttack", "");
-        WaitAndClearTaskLater(resp, ps.ScoreMgr);
-        if (resp.HasFailed || !resp.HasSucceeded) {
-            log_warn('GetMapPlayerListRecordList failed: ' + resp.ErrorCode + ", " + resp.ErrorType + ", " + resp.ErrorDescription);
-            return null;
-        }
-        CMapRecord@[] ret;
-        log_debug('GetMapPlayerListRecordList found ' + resp.MapRecordList.Length + ' records for ' + wsidsBuf.Length + ' players.');
-        log_debug('wsids: ' + Text::Join(wsids, ','));
-        for (uint i = 0; i < resp.MapRecordList.Length; i++) ret.InsertLast(resp.MapRecordList[i]);
-        return ret;
-    }
-    void LoadGhostAsync(ref@ r) {
-        auto args = cast<string[]>(r);
-        LoadGhostFromUrl(args[0], args[1]);
-    }
-    void LoadGhostFromUrl(const string&in filename, const string&in url) {
-        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        auto task = ps.DataFileMgr.Ghost_Download(filename, url);
-        WaitAndClearTaskLater(task, ps.DataFileMgr);
-        if (task.HasFailed || !task.HasSucceeded) {
-            log_warn('Ghost_Download failed: ' + task.ErrorCode + ", " + task.ErrorType + ", " + task.ErrorDescription);
-            LoadingGhosts_GhostError(1);
-            return;
-        }
-        MwId instId = ps.GhostMgr.Ghost_Add(task.Ghost, S_UseGhostLayer);
-        print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
-        LoadingGhosts_NbDone++;
-    }
-    void LoadGhostOfPlayer(const string&in wsid, const string&in uid, const string&in name = "") {
-        LoadingGhosts_Loading++;
-        LoadingGhosts_NbTotal++;
-        auto recs = GetMapPlayerListRecordList({ wsid }, uid);
-        if (recs is null || recs.Length == 0) {
-            NotifyWarning("Could not load ghost of " + (name.Length > 0 ? name : wsid) + ". (It might not exist.)");
-            LoadingGhosts_GhostError(1);
-        } else LoadGhostFromUrl(recs[0].FileName, recs[0].ReplayUrl);
-        startnew(_LoadingDoneCoro);
-    }
-    void LoadGhostOfPlayers(string[]@ wsids, const string&in uid) {
-        LoadingGhosts_Loading++;
-        LoadingGhosts_NbTotal += wsids.Length;
-        log_trace('Getting ghosts for ' + wsids.Length + ' players');
-        auto recs = GetMapPlayerListRecordList(wsids, uid);
-        if (recs is null || recs.Length == 0) {
-            NotifyWarning("Could not load ghosts for " + Text::Join(wsids, ', '));
-            LoadingGhosts_GhostError(wsids.Length);
-        } else {
-            log_trace('Found ' + recs.Length + ' ghosts for ' + wsids.Length + ' players');
-            LoadGhostsAsync(recs);
-        }
-        startnew(_LoadingDoneCoro);
-    }
-    void LoadGhostsAsync(CMapRecord@[]@ recs) {
-        awaitable@[] coros;
-        for (uint i = 0; i < recs.Length; i++) coros.InsertLast(startnew(LoadGhostAsync, array<string> = { string(recs[i].FileName), recs[i].ReplayUrl }));
-        await(coros);
     }
 }
 namespace EngineSounds {
