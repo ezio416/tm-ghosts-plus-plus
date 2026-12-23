@@ -752,7 +752,7 @@ class GhostFinder {
         if (uid != s_currMap) return;
         log_trace('GhostFinder.Init running');
         log_trace('done load nb players');
-        auto path = "/api/token/leaderboard/group/Personal_Best/map/" + uid + "/top?onlyWorld=true&" + LengthAndOffset(100, 0);
+        auto path = "/api/token/leaderboard/group/Personal_Best/map/" + uid + "/top?onlyWorld=true&length=100";
         AssertGoodPath(path);
         auto route = NadeoServices::BaseURLLive() + path;
         NadeoServices::AddAudience("NadeoLiveServices");
@@ -2423,7 +2423,30 @@ void OverrideGameSafetyCheck_Settings() {
 void _LoadGhostsNear(ref@ r) {
     auto args = cast<array<uint>>(r);
     if (g_GhostFinder is null) return;
-    auto wsids = g_GhostFinder.FindAroundTime(args[0], args[1]);
+    Json::Value@[] found;
+    auto path = '/map/' + g_GhostFinder.uid + '/' + args[0] + '/refresh';
+    AssertGoodPath(path);
+    auto url = "https://map-monitor.xk.io" + path;
+    log_trace("[CallMapMonitorApiPath] Requesting: " + url);
+    Net::HttpRequest@ req = Net::HttpGet(url);
+    while (!req.Finished()) yield();
+    auto resp = req.Json();
+    if (resp.GetType() != Json::Type::Object || resp['tops'].GetType() != Json::Type::Array || resp['tops'].Length == 0 || resp['tops'][0].GetType() != Json::Type::Object || resp['tops'][0]['top'].GetType() != Json::Type::Array) NotifyWarning('Failed to find ghosts around ' + Time::Format(args[0]));
+    else {
+        auto recs = resp['tops'][0]['top'];
+        log_debug('SearchForRanks found: ' + Json::Write(recs));
+        for (uint i = 0; i < recs.Length; i++) {
+            auto accountId = string(recs[i]['accountId']);
+            recs[i]['time'] = int(recs[i]['score']);
+            recs[i]['login'] = NadeoServices::AccountIdToLogin(accountId);
+            recs[i]['name'] = NadeoServices::GetDisplayNameAsync(accountId);
+            if (recs[i]['accountId'] == "07386a4c-f744-40f6-82a6-7b8a037f3500") continue;
+            found.InsertLast(recs[i]);
+        }
+    }
+    string[] wsids;
+    for (uint i = 0; i < found.Length; i++) if (!IsGhostLoaded(found[i])) wsids.InsertLast(found[i]['accountId']);
+    log_trace('FindAroundTime (' + args[0] + ', ' + args[1] + '): ' + Text::Join(wsids, ", "));
     for (int i = 0; i < Math::Min(wsids.Length, args[1]); i++) SendEvent_TMGame_Record_Toggle(wsids[i]);
     isLoadingGhosts = false;
 }
@@ -3025,9 +3048,6 @@ bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
 }
 bool IsWSID(const string&in wsid) {
     return wsid.Length == 36 && wsid[8] == 0x2d && wsid[13] == 0x2d && wsid[18] == 0x2d && wsid[23] == 0x2d;
-}
-string LengthAndOffset(uint length, uint offset) {
-    return "length=" + length + "&offset=" + offset;
 }
 void LoadFonts() {
     @g_fontStd = UI::LoadFont("DroidSans.ttf", 16.);
