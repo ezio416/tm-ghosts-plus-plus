@@ -3453,23 +3453,23 @@ void DrawInputsRow(GhostInputRow@ row) {
     }
     UI::TableNextColumn();
     if (row is null) {
-        UI::TextATFP("--");
+        TextATFP("--");
         return;
     }
     if (row.IsCheckpoint) {
-        UI::TextATFP(Time::Format(row.time));
+        TextATFP(Time::Format(row.time));
         UI::TableNextColumn();
         UI::Text(row.isFinish ? "Finish" : "CP " + row.cpNumber);
         return;
     }
     TmInputChange@ c = row.input;
     if (c is null) {
-        UI::TextATFP("--");
+        TextATFP("--");
         return;
     }
-    UI::TextATFP(Time::Format(c.Time));
+    TextATFP(Time::Format(c.Time));
     UI::TableNextColumn();
-    UI::TextATFP((c.SteerF < 0.0f ? "L" : c.SteerF > 0.0f ? "R" : "") + Text::Format("%+.2f", c.SteerF));
+    TextATFP((c.SteerF < 0.0f ? "L" : c.SteerF > 0.0f ? "R" : "") + Text::Format("%+.2f", c.SteerF));
     UI::TableNextColumn();
     DrawInputFlag(c.Gas, "A");
     UI::TableNextColumn();
@@ -3477,13 +3477,13 @@ void DrawInputsRow(GhostInputRow@ row) {
     UI::TableNextColumn();
     DrawInputFlag(c.Horn, "H");
     UI::TableNextColumn();
-    UI::TextATFP(FormatInputRespawn(c));
+    TextATFP(FormatInputRespawn(c));
     UI::TableNextColumn();
-    UI::TextATFP(FormatInputMouse(c));
+    TextATFP(FormatInputMouse(c));
     UI::TableNextColumn();
-    UI::TextATFP(tostring(c.Tick));
+    TextATFP(tostring(c.Tick));
     UI::TableNextColumn();
-    UI::TextATFP(FormatInputSlots(c));
+    TextATFP(FormatInputSlots(c));
 }
 bool DrawPlayPauseButton(float btnWidth) {
     return UI::Button((scrubberMgr.IsPaused ? Icons::Play : Icons::Pause) + "##scrubber-toggle", vec2(btnWidth, 0));
@@ -4439,6 +4439,10 @@ void StartHttpServer() {
     @server = HttpServer(HOSTNAME, PORT);
     @server.RequestHandler = RouteRequests;
     server.StartServer();
+}
+void TextATFP(const string&in text) {
+    UI::AlignTextToFramePadding();
+    UI::Text(text);
 }
 void TryReadingGhostClipsMgrOffset() {
     if (GhostClipsMgrOffset != 0) return;
@@ -5769,11 +5773,5 @@ namespace ScrubberWindow {
     void AfterWindowEnd() {
         UI::PopStyleColor(5);
         UI::PopFont();
-    }
-}
-namespace UI {
-    void TextATFP(const string&in text) {
-        UI::AlignTextToFramePadding();
-        UI::Text(text);
     }
 }
