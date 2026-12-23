@@ -1117,9 +1117,53 @@ class HttpServer {
                     log_trace("Route: " + reqParts[1]);
                     if (buf is null) @buf = MemoryBuffer();
                     log_trace("Data length: " + buf.GetSize());
-                    if (reqParts[1].StartsWith('/save_ghost/')) @resp = HandleGhostUpload(reqParts[0], reqParts[1], headers, buf);
-                    else if (reqParts[1].StartsWith('/get_ghost/')) @resp = HandleGetGhost(reqParts[0], reqParts[1], headers, buf);
-                    else {
+                    if (reqParts[1].StartsWith('/save_ghost/')) {
+                        if (reqParts[0] != "POST" && reqParts[0] != "GET") @resp = HttpResponse(405, "Must be a POST or GET request.");
+                        else if (!reqParts[1].ToLower().EndsWith(".ghost.gbx")) @resp = _404_Response;
+                        else {
+                            uint suffix = 0;
+                            auto lastSlash = reqParts[1].LastIndexOf("/");
+                            if (lastSlash == -1) @resp = HttpResponse(400, "Bad path: " + reqParts[1]);
+                            else {
+                                auto filename = Net::UrlDecode(reqParts[1].SubStr(lastSlash + 1));
+                                auto fullPath = Cache::GetGhostFilename(filename);
+                                while (IO::FileExists(fullPath)) {
+                                    suffix++;
+                                    if (suffix >= 100) throw("More than 100 replays with the same filename...");
+                                }
+                                string folderPath = Path::GetDirectoryName(fullPath);
+                                if (reqParts[0] == "GET")
+                                    try {
+                                        IO::File gfile(fullPath, IO::FileMode::Read);
+                                        @resp = HttpResponse(200, gfile.ReadToEnd());
+                                    } catch {
+                                        @resp = HttpResponse(500, "Exception reading ghost: " + getExceptionInfo());
+                                    }
+                                else {
+                                    if (S_ShowSaveNotifications) Notify("Saving ghost to: " + fullPath);
+                                    if (!IO::FolderExists(folderPath)) IO::CreateFolder(folderPath, true);
+                                    Cache::SaveGhostFile(filename, buf);
+                                    @resp = HttpResponse(200, fullPath);
+                                }
+                            }
+                        }
+                    } else if (reqParts[1].StartsWith('/get_ghost/')) {
+                        if (reqParts[0] != "GET") @resp = HttpResponse(405, "Must be a GET request.");
+                        else if (!reqParts[1].StartsWith("/get_ghost/")) @resp = _404_Response;
+                        else try {
+                            auto key = reqParts[1].Replace("/get_ghost/", "");
+                            log_trace('loading ghost: ' + key);
+                            if (!Cache::Ghosts.Exists(key)) @resp = _404_Response;
+                            else {
+                                @buf = Cache::ReadGhost(key);
+                                log_trace('got buf: ' + buf.GetSize());
+                                @resp = HttpResponse(200, buf);
+                            }
+                        } catch {
+                            log_warn("Exception in HandleGetGhost: " + getExceptionInfo());
+                            @resp = HttpResponse(500);
+                        }
+                    } else {
                         log_trace("Did not find route.");
                         @resp = _404_Response;
                     }
@@ -1130,9 +1174,7 @@ class HttpServer {
                 }
                 auto keys = resp.headers.GetKeys();
                 for (uint i = 0; i < keys.Length; i++) keys[i] += keys[i].ToLower().Contains("authorization") ? ": <auth omitted>" : ": " + string(resp.headers[keys[i]]);
-                string respHdrsStr = Text::Join(keys, "\r\n");
-                string fullResponse = reqParts[2] + " " + resp.status + " " + resp.StatusMsgText() + "\r\n" + respHdrsStr;
-                fullResponse += "\r\n\r\n" + resp.body;
+                string fullResponse = reqParts[2] + " " + resp.status + " " + resp.StatusMsgText() + "\r\n" + Text::Join(keys, "\r\n") + "\r\n\r\n" + resp.body;
                 auto respBuf = MemoryBuffer();
                 respBuf.Write(fullResponse);
                 log_debug("Response: " + fullResponse);
@@ -2682,7 +2724,8 @@ void DrawScrubber() {
     if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
     auto app = GetApp();
     auto cp = cast<CSmArenaClient>(app.CurrentPlayground);
-    if (cp is null || IsPauseMenuOpen()) return;
+    if (cp is null) return;
+    if (GetApp().Network.PlaygroundClientScriptAPI !is null && GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed) return;
     if (GPSScrubbing::Active) {
         GPSScrubbing::DrawScrubber();
         return;
@@ -2848,7 +2891,12 @@ void ForceGhostAlphaLoop() {
             sleep(131);
             continue;
         } else if (S_GhostOpacityOverrideOnline && app.CurrentPlayground !is null) {
-            if (!IsTimeAttackDebounced(cast<CTrackManiaNetworkServerInfo>(app.Network.ServerInfo))) {
+            if (lastTaCheck + 1000 <= Time::Now) {
+                lastTaCheck = Time::Now;
+                auto si = cast<CTrackManiaNetworkServerInfo>(app.Network.ServerInfo);
+                lastTaCheckResult = si.CurGameModeStr == "TM_TimeAttack_Online" || si.CurGameModeStr == "TM_COTDQualifications_Online";
+            }
+            if (!lastTaCheckResult) {
                 sleep(91);
                 continue;
             }
@@ -2969,46 +3017,6 @@ bool GetStatusFromOpenplanet() {
 uint64 GhostInputWithoutPulse(uint64 states) {
     return states & ~(uint64(0x7F) << 27);
 }
-HttpResponse@ HandleGetGhost(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body) {
-    if (type != "GET") return HttpResponse(405, "Must be a GET request.");
-    if (!route.StartsWith("/get_ghost/")) return _404_Response;
-    try {
-        auto key = route.Replace("/get_ghost/", "");
-        log_trace('loading ghost: ' + key);
-        if (!Cache::Ghosts.Exists(key)) return _404_Response;
-        auto buf = Cache::ReadGhost(key);
-        log_trace('got buf: ' + buf.GetSize());
-        return HttpResponse(200, buf);
-    } catch {
-        log_warn("Exception in HandleGetGhost: " + getExceptionInfo());
-    }
-    return HttpResponse(500);
-}
-HttpResponse@ HandleGhostUpload(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body) {
-    if (type != "POST" && type != "GET") return HttpResponse(405, "Must be a POST or GET request.");
-    if (!route.ToLower().EndsWith(".ghost.gbx")) return _404_Response;
-    uint suffix = 0;
-    auto lastSlash = route.LastIndexOf("/");
-    if (lastSlash == -1) return HttpResponse(400, "Bad path: " + route);
-    auto filename = Net::UrlDecode(route.SubStr(lastSlash + 1));
-    auto fullPath = Cache::GetGhostFilename(filename);
-    while (IO::FileExists(fullPath)) {
-        suffix++;
-        if (suffix >= 100) throw("More than 100 replays with the same filename...");
-    }
-    string folderPath = Path::GetDirectoryName(fullPath);
-    if (type == "GET")
-        try {
-            IO::File gfile(fullPath, IO::FileMode::Read);
-            return HttpResponse(200, gfile.ReadToEnd());
-        } catch {
-            return HttpResponse(500, "Exception reading ghost: " + getExceptionInfo());
-        }
-    if (S_ShowSaveNotifications) Notify("Saving ghost to: " + fullPath);
-    if (!IO::FolderExists(folderPath)) IO::CreateFolder(folderPath, true);
-    Cache::SaveGhostFile(filename, body);
-    return HttpResponse(200, fullPath);
-}
 void InitGP() {
     yield(3);
     while (GetApp().PlaygroundScript is null) yield();
@@ -3016,9 +3024,6 @@ void InitGP() {
     startnew(WatchAndRemoveFadeOut);
     trace('init done');
     g_Initialized = true;
-}
-bool IsBackToMenuRequested(CGameManiaPlanet@ app) {
-    return Dev::GetOffsetUint32(app, O_GAMECTNAPP_BACKTOMENUCALLED) > 0;
 }
 bool IsGhostLoaded(Json::Value@ j) {
     int time = int(j['time']);
@@ -3028,10 +3033,6 @@ bool IsGhostLoaded(Json::Value@ j) {
         if (int(gm.RaceTime) == time && gm.GhostNickname == j['name']) return true;
     }
     return false;
-}
-bool IsPauseMenuOpen() {
-    auto pcsa = GetApp().Network.PlaygroundClientScriptAPI;
-    return pcsa is null ? false : pcsa.IsInGameMenuDisplayed;
 }
 bool IsPlayerDriving() {
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
@@ -3045,12 +3046,6 @@ bool IsSpectatingGhost(CGamePlaygroundScript@ ps = null) {
         if (ps is null) return false;
     }
     return ps.UIManager is null ? false : ps.UIManager.UIAll.ForceSpectator;
-}
-bool IsTimeAttackDebounced(CTrackManiaNetworkServerInfo@ si) {
-    if (lastTaCheck + 1000 > Time::Now) return lastTaCheckResult;
-    lastTaCheck = Time::Now;
-    lastTaCheckResult = si.CurGameModeStr == "TM_TimeAttack_Online" || si.CurGameModeStr == "TM_COTDQualifications_Online";
-    return lastTaCheckResult;
 }
 bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
     return ps is null ? false : ps.Now >= UNLOCK_TIMER_AMOUNT;
@@ -3078,10 +3073,10 @@ void log_warn(const string&in msg) {
 void Loop_BeforeScripts() {
     auto app = cast<CGameManiaPlanet>(GetApp());
     while (true) {
-        if (scrubberMgr !is null && IsBackToMenuRequested(app)) {
+        if (scrubberMgr !is null && Dev::GetOffsetUint32(app, O_GAMECTNAPP_BACKTOMENUCALLED) > 0) {
             log_warn("Unpausing ghosts because IsBackToMenuRequested(app) == true");
             scrubberMgr.ResetAll();
-            while (IsBackToMenuRequested(app)) yield();
+            while (Dev::GetOffsetUint32(app, O_GAMECTNAPP_BACKTOMENUCALLED) > 0) yield();
         }
         yield();
     }
