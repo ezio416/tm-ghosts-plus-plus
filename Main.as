@@ -186,12 +186,17 @@ string                  TmGameVersion;
 ToggleHook              toggleHook;
 UnapplyHookFn@[]        unapplyHookFns;
 dictionary              warnTracker;
-string get_currSpeedLabel() {
-    return Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed);
-}
 string get_CurrentMap() {
     auto map = GetApp().RootMap;
     return map is null ? "" : map.MapInfo.MapUid;
+}
+string get_currSpeedLabel() {
+    return Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed);
+}
+uint get_CurrVehicleVisId() {
+    auto gc = GetSelf();
+    if (gc is null) return 0x0FF00000;
+    return Dev::GetOffsetUint32(gc, O_GAMECAM_CURR_VEHICLE_VIS_ID);
 }
 int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
@@ -224,6 +229,14 @@ int get_PlayerPBTime() {
 MwId get_UserId() {
     auto userMgr = GetApp().Network.ClientManiaAppPlayground.UserMgr;
     return userMgr is null || userMgr.Users.Length == 0 ? MwId(256) : userMgr.Users[0].Id;
+}
+void set_ActiveCam(uint value) {
+    if (value < 0x12 || 0x15 < value) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
+    auto gc = GetSelf();
+    if (gc is null) return;
+    auto ac = Dev::GetOffsetUint32(gc, O_GAMECAM_ACTIVE_CAM_TYPE);
+    if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, O_GAMECAM_ACTIVE_CAM_TYPE, value);
+    else warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
 }
 funcdef HttpResponse@ ReqHandlerFunc(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body);
 funcdef bool          UnapplyHookFn();
@@ -720,89 +733,25 @@ class FunctionHookHelperAsync : FunctionHookHelper {
         setAppliedVal = v;
     }
 }
-class GameCamera {
-    GameCamera() {}
-    protected CMwNod@ GetSelf() {
-        return Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
-    }
-    uint get_CurrVehicleVisId() {
-        auto gc = GetSelf();
-        if (gc is null) return 0x0FF00000;
-        return Dev::GetOffsetUint32(gc, O_GAMECAM_CURR_VEHICLE_VIS_ID);
-    }
-    uint get_ActiveCam() {
-        auto gc = GetSelf();
-        if (gc is null) return uint(-1);
-        auto ac = Dev::GetOffsetUint32(gc, O_GAMECAM_ACTIVE_CAM_TYPE);
-        if (0 < ac && ac < 0x2E) return ac;
-        warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
-        return uint(-1);
-    }
-    void set_ActiveCam(uint value) {
-        if (value < 0x12 || 0x15 < value) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
-        auto gc = GetSelf();
-        if (gc is null) return;
-        auto ac = Dev::GetOffsetUint32(gc, O_GAMECAM_ACTIVE_CAM_TYPE);
-        if (0 < ac && ac < 0x2E) {
-            Dev::SetOffset(gc, O_GAMECAM_ACTIVE_CAM_TYPE, value);
-        } else {
-            warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
-        }
-    }
-    void set_AltCam(bool alt) {
-        _SetAltCam(alt, Math::Clamp(ActiveCam - 0x11, 1, 3));
-    }
-    void _SetAltCam(bool alt, int cam123) {
-        if (cam123 < 0 || cam123 > 3) throw('out of range');
-        if (cam123 == 0) {
-            _SetAltCam(alt, 1);
-            _SetAltCam(alt, 2);
-            _SetAltCam(alt, 3);
-            return;
-        }
-        auto gc = GetSelf();
-        if (gc is null) return;
-        auto offset = O_GAMECAM_USE_ALT + cam123 - 1;
-        auto _alt = Dev::GetOffsetUint8(gc, offset);
-        if (_alt > 2) {
-            warn_every_60_s("Alt cam value on GameCamera struct seems wrong: " + Text::Format("0x%02x", _alt));
-        } else {
-            Dev::SetOffset(gc, offset, uint8(alt ? 0x2 : 0x1));
-        }
-    }
-}
 class GhostBitReader {
     uint64 basePtr;
-    int Length;   // bits
-    int Position;
+    int    Length;
+    int    Position;
     GhostBitReader(uint64 _basePtr, int numBits) {
         basePtr = _basePtr;
         Length = numBits;
         Position = 0;
     }
     uint8 ReadBit() {
-        if (Position >= Length) {
-            return 0;
-        }
+        if (Position >= Length) return 0;
         auto result = (Dev::ReadUInt8(basePtr + (Position >> 3)) & (1 << (Position & 7))) != 0;
         Position++;
         return result ? 1 : 0;
     }
     uint64 ReadNumber(int bits) {
         uint64 res = 0;
-        for (int i = 0; i < bits; i++) {
-            res |= ReadBit() << i;
-        }
+        for (int i = 0; i < bits; i++) res |= ReadBit() << i;
         return res;
-    }
-    int8 ReadSByte() {
-        return int8(ReadNumber(8));
-    }
-    uint8 ReadByte() {
-        return uint8(ReadNumber(8));
-    }
-    uint16 ReadUInt16() {
-        return uint16(ReadNumber(16));
     }
 }
 class GhostFinder {
@@ -966,22 +915,22 @@ class GhostInputsParser {
         } else curStates = GhostInputWithoutPulse(curStates);
         bool sameMouse = buf.ReadBit() > 0;
         if (!sameMouse) {
-            curMouseX = buf.ReadUInt16();
-            curMouseY = buf.ReadUInt16();
+            curMouseX = uint16(buf.ReadNumber(16));
+            curMouseY = uint16(buf.ReadNumber(16));
             different = true;
         }
         switch (started) {
             case EStart::Character:
                 sameChar = buf.ReadBit() > 0;
                 if (!sameChar) {
-                    curChar = buf.ReadByte();
+                    curChar = uint8(buf.ReadNumber(8));
                     different = true;
                 }
                 break;
             case EStart::Vehicle:
                 sameVech = buf.ReadBit() > 0;
                 if (!sameVech) {
-                    curSteer = buf.ReadSByte();
+                    curSteer = int8(buf.ReadNumber(8));
                     curGas = buf.ReadBit() > 0;
                     curBrake = buf.ReadBit() > 0;
                     different = true;
@@ -2183,7 +2132,7 @@ class ScrubberMgr {
             if (currFrame !is null && currFrame.IdName == "DialogConfirmClose") ResetAll();
         }
         bool isSpectating = IsSpectatingGhost();
-        if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) GameCamera().ActiveCam = uint(S_SpecCamera);
+        if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) ActiveCam = uint(S_SpecCamera);
         if (!isSpectating) {
             lastSetForcedCamera = 1;
             lastSpectatedGhostInstanceId.Value = uint(-1);
@@ -3020,6 +2969,9 @@ GhostBitReader@ GetRawGhostInputDataReader(CGameCtnGhost@ ghost) {
     uint len = data.BytesLen;
     if (ptr == 0 || len == 0 || len > 4 * 1024 * 1024) throw("ghost input data buffer looks invalid (ptr/len)");
     return GhostBitReader(ptr, int(len) * 8);
+}
+CMwNod@ GetSelf() {
+    return Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
 }
 bool GetStatusFromOpenplanet() {
     trace('Version Compat URL: ' + configUrl);
@@ -4377,7 +4329,7 @@ namespace GPSScrubbing {
         UI::End();
         ScrubberWindow::AfterWindowEnd();
         if (S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)) {
-            auto visId = GameCamera().CurrVehicleVisId;
+            auto visId = CurrVehicleVisId;
             if (visId < 0x0F000000 && visId & 0x04000000 != 0) DrawInputsForVisId(visId);
         }
     }
