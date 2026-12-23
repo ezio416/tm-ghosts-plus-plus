@@ -22,8 +22,6 @@ const bool     IS_MEMORY_ALWAYS_ALIGNED               = true;
 const string[] KnownSafeVersions                      = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
 const float    lbPctFromEdge                          = 0.10;
 const string   MenuTitle                              = "\\$dd5" + Icons::HandPointerO + "\\$z " + PluginName;
-const string   MM_API_DEV_ROOT                        = "http://localhost:8000";
-const string   MM_API_PROD_ROOT                       = "https://map-monitor.xk.io";
 const float    nTextStrokeCopies                      = 32;
 const uint16   O_APP_CURR_PG                          = GetOffset("CTrackMania", "CurrentPlayground");
 const uint16   O_APP_GAMECAM                          = GetOffset("CGameCtnApp", "GameScene") + 0x10;
@@ -179,7 +177,6 @@ ResetHook               resetHook;
 uint                    retries                                = 0;
 bool                    S_AutoUnlockTimelineSolo               = false;
 string                  s_currMap;
-bool                    S_LocalDev                             = false;
 ScrubberMgr             scrubberMgr;
 HttpServer@             server;
 int                     setGhostStartTimeNextFrame             = 0;
@@ -197,9 +194,6 @@ string get_currSpeedLabel() {
 string get_CurrentMap() {
     auto map = GetApp().RootMap;
     return map is null ? "" : map.MapInfo.MapUid;
-}
-string get_MM_API_ROOT() {
-    return (S_LocalDev) ? MM_API_DEV_ROOT : MM_API_PROD_ROOT;
 }
 int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
@@ -827,6 +821,7 @@ class GhostBitReader {
     }
 }
 class GhostFinder {
+    bool isLoading = false;
     bool gotNbPlayers = false;
     bool gotTopRecords = false;
     int nbPlayers = -1;
@@ -920,105 +915,34 @@ class GhostFinder {
             apiRespForTimes.InsertLast(j);
         }
     }
-    bool isLoading = false;
-    string[]@ FindAroundRank(uint rank, uint nbGhosts) {
-        int rankToGet = int(rank) - nbGhosts / 2;
-        return GetWsidsForRankAndNb(rankToGet, nbGhosts);
-    }
     string[]@ FindAroundTime(uint time, uint nb) {
-        auto found = SearchForRanks(time, nb);
+        Json::Value@[] found;
+        auto path = '/map/' + uid + '/' + time + '/refresh';
+        AssertGoodPath(path);
+        auto url = "https://map-monitor.xk.io" + path;
+        log_trace("[CallMapMonitorApiPath] Requesting: " + url);
+        Net::HttpRequest@ req = Net::HttpGet(url);
+        while (!req.Finished()) yield();
+        auto resp = req.Json();
+        if (resp.GetType() != Json::Type::Object || resp['tops'].GetType() != Json::Type::Array || resp['tops'].Length == 0 || resp['tops'][0].GetType() != Json::Type::Object || resp['tops'][0]['top'].GetType() != Json::Type::Array) NotifyWarning('Failed to find ghosts around ' + Time::Format(time));
+        else {
+            auto recs = resp['tops'][0]['top'];
+            log_debug('SearchForRanks found: ' + Json::Write(recs));
+            for (uint i = 0; i < recs.Length; i++) {
+                auto j = recs[i];
+                auto accountId = string(j['accountId']);
+                auto login = NadeoServices::AccountIdToLogin(accountId);
+                j['time'] = int(j['score']);
+                j['login'] = login;
+                j['name'] = NadeoServices::GetDisplayNameAsync(accountId);
+                if (recs[i]['accountId'] == "07386a4c-f744-40f6-82a6-7b8a037f3500") continue;
+                found.InsertLast(recs[i]);
+            }
+        }
         string[] ret;
-        for (uint i = 0; i < found.Length; i++) {
-            if (!IsGhostLoaded(found[i]))
-                ret.InsertLast(found[i]['accountId']);
-        }
-        log_trace('FindAroundTime ('+time+', '+nb+'): ' + Text::Join(ret, ", "));
+        for (uint i = 0; i < found.Length; i++) if (!IsGhostLoaded(found[i])) ret.InsertLast(found[i]['accountId']);
+        log_trace('FindAroundTime (' + time + ', ' + nb + '): ' + Text::Join(ret, ", "));
         return ret;
-    }
-    string[]@ GetWsidsForRankAndNb(uint rank, uint nbGhosts) {
-        auto recs = Live::GetMapRecordsMeat("Personal_Best", uid, true, nbGhosts, rank - 1);
-        AddJsonTimes(recs);
-        isLoading = false;
-        string[] ret;
-        for (int i = 0; i < Math::Min(nbGhosts, recs.Length); i++) {
-            ret.InsertLast(recs[i]['accountId']);
-        }
-        return ret;
-    }
-    bool LbRespLooksGood(Json::Value@ resp) {
-        if (resp.GetType() != Json::Type::Object) return false;
-        if (resp['tops'].GetType() != Json::Type::Array) return false;
-        if (resp['tops'].Length == 0) return false;
-        if (resp['tops'][0].GetType() != Json::Type::Object) return false;
-        if (resp['tops'][0]['top'].GetType() != Json::Type::Array) return false;
-        return true;
-    }
-    Json::Value@[]@ SearchForRanks(uint time, uint nb) {
-        auto resp = GetMapLbSurround(uid, time);
-        if (!LbRespLooksGood(resp)) {
-            NotifyWarning('Failed to find ghosts around ' + Time::Format(time));
-            return {};
-        }
-        auto recs = resp['tops'][0]['top'];
-        log_debug('SearchForRanks found: ' + Json::Write(recs));
-        Json::Value@[] ret;
-        for (uint i = 0; i < recs.Length; i++) {
-            auto j = recs[i];
-            auto accountId = string(j['accountId']);
-            auto login = NadeoServices::AccountIdToLogin(accountId);
-            j['time'] = int(j['score']);
-            j['login'] = login;
-            j['name'] = NadeoServices::GetDisplayNameAsync(accountId);
-            if (recs[i]['accountId'] == "07386a4c-f744-40f6-82a6-7b8a037f3500") continue;
-            ret.InsertLast(recs[i]);
-        }
-        return ret;
-    }
-    int SearchForRank(uint time, uint rankBuffer, uint depth = 0) {
-        throw('deprecated');
-        if (depth > 20) throw('depth too deep!');
-        while (!IsInitialized) yield();
-        if (knownTimes.Length < 2) PrepareBasicKnownTimes();
-        if (uid != s_currMap) return -1;
-        int ix = -1;
-        for (uint i = 0; i < knownTimes.Length; i++) {
-            if (time <= knownTimes[i].y) {
-                ix = i;
-                break;
-            }
-        }
-        auto rankBufferMin1 = Math::Max(rankBuffer * 2, 1);
-        if (ix < 0) {
-            log_debug('returning ix < 0; nbPlayers: ' + nbPlayers);
-            return nbPlayers > 0 ? Math::Max(1, nbPlayers - rankBuffer * 2) : -1;
-        } else if (ix == 0) {
-            log_debug('returning b/c ix==0');
-            return 1;
-        } else {
-            auto before = knownTimes[ix-1];
-            auto after = knownTimes[ix];
-            if (before.x == 10000) {
-                NotifyWarning("Ghost searching maxed out accuracy at rank 10k");
-                return 10000;
-            }
-            log_debug('before: ' + before.ToString() + ', after: ' + after.ToString());
-            if (after.x - before.x > 0) {
-                uint guess = (before.x + after.x) / 2;
-                if (guess == before.x) return guess;
-                if (guess == after.x) guess = after.x - rankBuffer;
-                guess = Math::Min(guess, 10000);
-                trace('rank guess: ' + guess);
-                auto arr = Live::GetMapRecordsMeat("Personal_Best", uid, true, rankBufferMin1, guess - 1);
-                AddJsonTimes(arr);
-                return SearchForRank(time, rankBuffer, depth + 1);
-            } else {
-                log_debug('returning b/c adjacent: ' + before.ToString() + ' and ' + after.ToString());
-                return after.x - rankBuffer;
-            }
-        }
-    }
-    void PrepareBasicKnownTimes() {
-        throw('todo');
     }
 }
 class GhostInputRow {
@@ -3047,17 +2971,6 @@ Json::Value@ CallLiveApiPath(const string&in path) {
     AssertGoodPath(path);
     return FetchLiveEndpoint(NadeoServices::BaseURLLive() + path);
 }
-Json::Value@ CallMapMonitorApiPath(const string&in path) {
-    AssertGoodPath(path);
-    auto url = MM_API_ROOT + path;
-    log_trace("[CallMapMonitorApiPath] Requesting: " + url);
-    Net::HttpRequest@ req = Net::HttpRequest();
-    req.Url = MM_API_ROOT + path;
-    req.Method = Net::HttpMethod::Get;
-    req.Start();
-    while (!req.Finished()) { yield(); }
-    return Json::Parse(req.String());
-}
 void CheckAndSetGameVersionSafe() {
     EnsureGameVersionCompatibility();
     if (!GameVersionSafe) {
@@ -3819,9 +3732,6 @@ NGameGhostClips_SMgr@ GetGhostClipsMgr(CGameCtnApp@ app) {
 bool GetGhostVisibility() {
     if (!GameVersionSafe) throw("Call to unsafe dev method");
     return Dev::GetOffsetUint32(GetSpecialUserProfile(GetApp()), GhostVisOffset) == 1;
-}
-Json::Value@ GetMapLbSurround(const string&in mapUid, int score) {
-    return CallMapMonitorApiPath('/map/' + mapUid + '/' + score + '/refresh');
 }
 uint GetMwId(const string&in name) {
     MwId id;
