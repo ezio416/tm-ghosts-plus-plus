@@ -140,6 +140,7 @@ dictionary              ghostWsidsLoaded;
 dictionary              ghostWsidsLoading;
 FunctionHookHelper@     Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 8, 0, "After_UpdateMTClipCurrTime", Dev::PushRegisters::SSE, true);
 bool                    isLoadingGhosts                        = false;
+MemPatcher              kinematicsControlPatch                 = MemPatcher("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
 bool                    KnownSafe                              = false;
 uint                    lastBlockedSetStartTimeNow             = 1;
 float                   lastClipLength                         = 1.0;
@@ -1971,7 +1972,7 @@ class ScrubberMgr {
         SetProgress(-1);
         DoUnpause();
         NoFlashCar::IsApplied = false;
-        KinematicsControl::IsApplied = false;
+        kinematicsControlPatch.Unapply();
         CameraPolish::Hook_CameraUpdatePos.Unapply();
     }
     protected void ScrubWatcher() {
@@ -2052,10 +2053,11 @@ class ScrubberMgr {
             lastSpectatedGhostInstanceId.Value = uint(-1);
         }
         auto newStartTime = ps.Now - int(pauseAt);
-        KinematicsControl::IsApplied = isSpectating;
+        if (isSpectating) kinematicsControlPatch.Apply();
+        else kinematicsControlPatch.Unapply();
         if (isSpectating) {
             auto currDur = ps.Now - newStartTime;
-            if (currDur > 0) KinematicsControl::SetKinematicsTime(app, currDur);
+            if (currDur > 0) SetKinematicsTime(app, currDur);
         }
         CameraPolish::Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
         NoFlashCar::IsApplied = pauseAt > 50.0 && (IsPaused || !unpausedFlag);
@@ -2306,7 +2308,7 @@ void Main() {
 }
 void OnDestroyed() {
     NoFlashCar::IsApplied = false;
-    KinematicsControl::IsApplied = false;
+    kinematicsControlPatch.Unapply();
     CameraPolish::Hook_CameraUpdatePos.Stop();
     Unload();
     NodPtrs::Unload();
@@ -3249,6 +3251,9 @@ void SetGhostStartTimeToMatchPlayer() {
     if (ps is null || cp is null || cp.Players.Length == 0) return;
     auto p = cast<CSmPlayer>(cp.Players[0]);
     if (p !is null) Call_Ghosts_SetStartTime(ps, -1);
+}
+void SetKinematicsTime(CGameCtnApp@ app, uint newSceneTime) {
+    if (app.GameScene !is null) Dev::SetOffset(app.GameScene, O_GAMESSCENE_TIME, newSceneTime);
 }
 void SetupIntercepts() {
     Dev::InterceptProc("CSmArenaRulesMode", "Ghosts_SetStartTime", _Ghosts_SetStartTime);
@@ -4326,19 +4331,6 @@ namespace Inputs {
         nvg::FillColor(borderColor);
         nvg::TextAlign(nvg::Align::Middle | nvg::Align::Center);
         nvg::TextBox(pos.x, pos.y + size.y / 2, size.x, drawPct ? Text::Format("%.0f%%", value * 100.) : text);
-    }
-}
-namespace KinematicsControl {
-    MemPatcher kinematicsControlPatch("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
-    bool get_IsApplied() {
-        return kinematicsControlPatch.applied;
-    }
-    void set_IsApplied(bool value) {
-        if (value) kinematicsControlPatch.Apply();
-        else kinematicsControlPatch.Unapply();
-    }
-    void SetKinematicsTime(CGameCtnApp@ app, uint newSceneTime) {
-        if (app !is null && app.GameScene !is null) Dev::SetOffset(app.GameScene, O_GAMESSCENE_TIME, newSceneTime);
     }
 }
 namespace Live {
