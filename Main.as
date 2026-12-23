@@ -40,10 +40,6 @@ const string   PluginName                             = Meta::ExecutingPlugin().
 const uint     PORT                                   = 29907;
 const string   HTTP_BASE_URL                          = "http://" + HOSTNAME + ":" + PORT + "/";
 const bool     S_HideSetOffset                        = true;
-const uint16   Set338P1Offset                         = 3;
-const uint16   Set338P2Offset                         = 4;
-const string   Set338Pattern1                         = "03 00 00 F3 0F 11 91 ?? 03 00 00 76";
-const string   Set338Pattern2                         = "CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3";
 const string   SetFocusedRecord_PageUID               = "SetFocusedRecord";
 const uint     SpecialUserProfileOffset               = 0x28;
 const string   SETFOCUSEDRECORD_SCRIPT_TXT            = ' #Const C_PageUID "SetFocusedRecord"\n #Include "TextLib" as TL\n #Const C_RecordStatus_Loading 0\n #Const C_RecordStatus_Loaded 1\n #Const C_RecordStatus_Followed 2\nVoid MLHookLog(Text _Msg) {\n    SendCustomEvent("MLHook_LogMe_" ^ C_PageUID, [_Msg]);\n}\nVoid CheckIncoming() {\n    declare Text[][] MLHook_Inbound_SetFocusedRecord for ClientUI = [];\n    foreach (Event in MLHook_Inbound_SetFocusedRecord) {\n        MLHookLog("Inbound: " ^ TL::Join(", ", Event));\n        if (Event.count < 2) continue;\n        if (Event[0] == "SetSpectating") {\n            declare Text TMGame_Record_SpectatorTargetAccountId for ClientUI = "";\n            TMGame_Record_SpectatorTargetAccountId = Event[1];\n        } else if (Event[0] == "SetGhostLoading") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus[Event[1]] = C_RecordStatus_Loading;\n            TMGame_Record_RecordsStatusUpdate += 1;\n        } else if (Event[0] == "SetGhostLoaded") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus[Event[1]] = C_RecordStatus_Loaded;\n            TMGame_Record_RecordsStatusUpdate += 1;\n        } else if (Event[0] == "SetGhostUnloaded") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus.removekey(Event[1]);\n            TMGame_Record_RecordsStatusUpdate += 1;\n        }\n    }\n    MLHook_Inbound_SetFocusedRecord = [];\n}\nmain() {\n    declare Boolean ShouldRun = TL::EndsWith("_Local", Playground.ServerInfo.ModeName);\n    while (ShouldRun) {\n        CheckIncoming();\n        yield;\n    }\n}\n// declare Text TMGame_Record_SpectatorTargetAccountId for ClientUI = "";\n';
@@ -129,6 +125,8 @@ LeaderboardTab          g_LeaderboardTab;
 LoadGhostsTab           g_LoadGhostTab;
 MedalsTab               g_Medals;
 NearTime                g_NearTimeTab;
+int                     g_NvgFont                              = nvg::LoadFont("DroidSans.ttf");
+int                     g_NvgFontBold                          = nvg::LoadFont("DroidSans-bold.ttf");
 PBTab                   g_PBTab;
 PlayersTab              g_Players;
 SavedTab                g_Saved;
@@ -143,6 +141,7 @@ uint16                  GhostClipsMgrOffset                    = 0;
 dictionary              ghostWsidsLoaded;
 dictionary              ghostWsidsLoading;
 FunctionHookHelper@     Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 8, 0, "After_UpdateMTClipCurrTime", Dev::PushRegisters::SSE, true);
+float                   inputs_padding                         = -1;
 bool                    isLoadingGhosts                        = false;
 MemPatcher              kinematicsControlPatch                 = MemPatcher("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
 bool                    KnownSafe                              = false;
@@ -172,6 +171,8 @@ AnimMgr@                lbAnimMgr;
 int                     m_NewGhostOffset                       = 0;
 double                  maxTime                                = 0.;
 double                  maxTimePre                             = 0.;
+MemPatcher              MP_Set338Pattern1                      = MemPatcher("03 00 00 F3 0F 11 91 ?? 03 00 00 76", { 3 }, { "90 90 90 90 90 90 90 90" });
+MemPatcher              MP_Set338Pattern2                      = MemPatcher("CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3", { 4 }, { "90 90 90 90 90 90 90 90" });
 vec2                    pendingScroll;
 bool                    permissionsOkay                        = false;
 bool                    requestEnded                           = true;
@@ -191,8 +192,6 @@ string                  TmGameVersion;
 ToggleHook              toggleHook;
 UnapplyHookFn@[]        unapplyHookFns;
 dictionary              warnTracker;
-MemPatcher MP_Set338Pattern1 = MemPatcher(Set338Pattern1, { Set338P1Offset }, { "90 90 90 90 90 90 90 90" });
-MemPatcher MP_Set338Pattern2 = MemPatcher(Set338Pattern2, { Set338P2Offset }, { "90 90 90 90 90 90 90 90" });
 string get_CurrentMap() {
     auto map = GetApp().RootMap;
     return map is null ? "" : map.MapInfo.MapUid;
@@ -2572,6 +2571,22 @@ void DrawInputFlag(bool on, const string&in mark) {
     if (on) UI::Text(mark);
     else UI::TextDisabled("·");
 }
+void DrawInputs(CSceneVehicleVisState@ vis, const vec2&in size) {
+    if (inputs_padding < 0) inputs_padding = float(Display::GetHeight()) * 0.004;
+    float steerLeft = vis.InputSteer < 0 ? Math::Abs(vis.InputSteer) : 0.0f;
+    float steerRight = vis.InputSteer > 0 ? vis.InputSteer : 0.0f;
+    vec2 keySize = vec2((size.x - inputs_padding * 2) / 3, (size.y - inputs_padding) / 2);
+    vec2 sideKeySize = keySize;
+    vec2 upPos = vec2(keySize.x + inputs_padding, 0);
+    vec2 downPos = vec2(keySize.x + inputs_padding, keySize.y + inputs_padding);
+    vec2 leftPos = vec2(0, keySize.y + inputs_padding);
+    vec2 rightPos = vec2(keySize.x * 2 + inputs_padding * 2, keySize.y + inputs_padding);
+    nvg::Translate(size * -1);
+    RenderKey(upPos, keySize, Icons::AngleUp, vis.InputGasPedal);
+    RenderKey(downPos, keySize, Icons::AngleDown, vis.InputIsBraking ? 1.0f : vis.InputBrakePedal);
+    RenderKey(leftPos, sideKeySize, Icons::AngleLeft, steerLeft, -1, S_ShowSteeringPct);
+    RenderKey(rightPos, sideKeySize, Icons::AngleRight, steerRight, 1, S_ShowSteeringPct);
+}
 void DrawInputsForVisId(uint targetVisId) {
     CSceneVehicleVis@[] viss = VehicleState::GetAllVis(GetApp().GameScene);
     CSceneVehicleVis@ found;
@@ -2586,7 +2601,7 @@ void DrawInputsForVisId(uint targetVisId) {
     if (found !is null) {
         auto inputsSize = vec2(S_InputsHeight * 2, S_InputsHeight) * ScrubberWindow::screen.y;
         nvg::Translate((ScrubberWindow::screen - inputsSize) * vec2(S_InputsPosX, S_InputsPosY) + inputsSize);
-        Inputs::DrawInputs(found.AsyncState, inputsSize);
+        DrawInputs(found.AsyncState, inputsSize);
         nvg::ResetTransform();
     }
 }
@@ -3161,6 +3176,50 @@ void RegisterUnhookFunction(UnapplyHookFn@ fn) {
     if (fn is null) throw("null fn passted to reg unhook fn");
     unapplyHookFns.InsertLast(fn);
 }
+void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, float value, int fillDir = 0, bool drawPct = false) {
+    vec4 borderColor = Setting_Keyboard_BorderColor;
+    if (fillDir == 0) borderColor.w *= Math::Abs(value) > 0.1f ? 1.0f : Setting_Keyboard_InactiveAlpha;
+    else borderColor.w *= Math::Lerp(Setting_Keyboard_InactiveAlpha, 1.0f, value);
+    nvg::BeginPath();
+    nvg::StrokeWidth(Setting_Keyboard_BorderWidth);
+    switch (Setting_Keyboard_Shape) {
+        case KeyboardShape::Rectangle:
+        case KeyboardShape::Compact:
+            nvg::RoundedRect(pos.x, pos.y, size.x, size.y, Setting_Keyboard_BorderRadius);
+            break;
+        case KeyboardShape::Ellipse:
+            nvg::Ellipse(pos + size / 2, size.x / 2, size.y / 2);
+    }
+    nvg::FillColor(Setting_Keyboard_EmptyFillColor);
+    nvg::Fill();
+    if (fillDir == 0) {
+        if (Math::Abs(value) > 0.1f) {
+            nvg::FillColor(Setting_Keyboard_FillColor);
+            nvg::Fill();
+        }
+    } else if (value > 0) {
+        if (fillDir == -1) {
+            float valueWidth = value * size.x;
+            nvg::Scissor(size.x - valueWidth, pos.y, valueWidth, size.y);
+        } else if (fillDir == 1) {
+            float valueWidth = value * size.x;
+            nvg::Scissor(pos.x, pos.y, valueWidth, size.y);
+        }
+        nvg::FillColor(Setting_Keyboard_FillColor);
+        nvg::Fill();
+        nvg::ResetScissor();
+    }
+    nvg::StrokeColor(borderColor);
+    nvg::Stroke();
+    drawPct = drawPct && value > 0.005 && value < 0.995;
+    auto fontSize = size.x / (drawPct ? 4.0 : 2.0);
+    nvg::BeginPath();
+    nvg::FontFace(g_NvgFont);
+    nvg::FontSize(fontSize);
+    nvg::FillColor(borderColor);
+    nvg::TextAlign(nvg::Align::Middle | nvg::Align::Center);
+    nvg::TextBox(pos.x, pos.y + size.y / 2, size.x, drawPct ? Text::Format("%.0f%%", value * 100.) : text);
+}
 void RenderLoadingGhostsMsg() {
     if (LoadingGhosts_Loading > 0) {
         lastRenderLoadingInProg = Time::Now;
@@ -3173,7 +3232,7 @@ void RenderLoadingGhostsMsg() {
     float fs = 0.03 * screen.y;
     nvg::Reset();
     nvg::BeginPath();
-    nvg::FontFace(Inputs::g_NvgFontBold);
+    nvg::FontFace(g_NvgFontBold);
     nvg::FontSize(fs);
     nvg::TextAlign(nvg::Align::Center | nvg::Align::Middle);
     DrawTextWithStroke(screen * vec2(.5, .2), _loadingStr, vec4(1), fs / 10.);
@@ -4276,71 +4335,6 @@ namespace GPSScrubbing {
         return _clipTimeToSet;
     }
     void Update() { }
-}
-namespace Inputs {
-    int   g_NvgFont     = nvg::LoadFont("DroidSans.ttf");
-    int   g_NvgFontBold = nvg::LoadFont("DroidSans-bold.ttf");
-    float padding       = -1;
-    void DrawInputs(CSceneVehicleVisState@ vis, const vec2&in size) {
-        if (padding < 0) padding = float(Display::GetHeight()) * 0.004;
-        float steerLeft = vis.InputSteer < 0 ? Math::Abs(vis.InputSteer) : 0.0f;
-        float steerRight = vis.InputSteer > 0 ? vis.InputSteer : 0.0f;
-        vec2 keySize = vec2((size.x - padding * 2) / 3, (size.y - padding) / 2);
-        vec2 sideKeySize = keySize;
-        vec2 upPos = vec2(keySize.x + padding, 0);
-        vec2 downPos = vec2(keySize.x + padding, keySize.y + padding);
-        vec2 leftPos = vec2(0, keySize.y + padding);
-        vec2 rightPos = vec2(keySize.x * 2 + padding * 2, keySize.y + padding);
-        nvg::Translate(size * -1);
-        RenderKey(upPos, keySize, Icons::AngleUp, vis.InputGasPedal);
-        RenderKey(downPos, keySize, Icons::AngleDown, vis.InputIsBraking ? 1.0f : vis.InputBrakePedal);
-        RenderKey(leftPos, sideKeySize, Icons::AngleLeft, steerLeft, -1, S_ShowSteeringPct);
-        RenderKey(rightPos, sideKeySize, Icons::AngleRight, steerRight, 1, S_ShowSteeringPct);
-    }
-    void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, float value, int fillDir = 0, bool drawPct = false) {
-        vec4 borderColor = Setting_Keyboard_BorderColor;
-        if (fillDir == 0) borderColor.w *= Math::Abs(value) > 0.1f ? 1.0f : Setting_Keyboard_InactiveAlpha;
-        else borderColor.w *= Math::Lerp(Setting_Keyboard_InactiveAlpha, 1.0f, value);
-        nvg::BeginPath();
-        nvg::StrokeWidth(Setting_Keyboard_BorderWidth);
-        switch (Setting_Keyboard_Shape) {
-            case KeyboardShape::Rectangle:
-            case KeyboardShape::Compact:
-                nvg::RoundedRect(pos.x, pos.y, size.x, size.y, Setting_Keyboard_BorderRadius);
-                break;
-            case KeyboardShape::Ellipse:
-                nvg::Ellipse(pos + size / 2, size.x / 2, size.y / 2);
-        }
-        nvg::FillColor(Setting_Keyboard_EmptyFillColor);
-        nvg::Fill();
-        if (fillDir == 0) {
-            if (Math::Abs(value) > 0.1f) {
-                nvg::FillColor(Setting_Keyboard_FillColor);
-                nvg::Fill();
-            }
-        } else if (value > 0) {
-            if (fillDir == -1) {
-                float valueWidth = value * size.x;
-                nvg::Scissor(size.x - valueWidth, pos.y, valueWidth, size.y);
-            } else if (fillDir == 1) {
-                float valueWidth = value * size.x;
-                nvg::Scissor(pos.x, pos.y, valueWidth, size.y);
-            }
-            nvg::FillColor(Setting_Keyboard_FillColor);
-            nvg::Fill();
-            nvg::ResetScissor();
-        }
-        nvg::StrokeColor(borderColor);
-        nvg::Stroke();
-        drawPct = drawPct && value > 0.005 && value < 0.995;
-        auto fontSize = size.x / (drawPct ? 4.0 : 2.0);
-        nvg::BeginPath();
-        nvg::FontFace(g_NvgFont);
-        nvg::FontSize(fontSize);
-        nvg::FillColor(borderColor);
-        nvg::TextAlign(nvg::Align::Middle | nvg::Align::Center);
-        nvg::TextBox(pos.x, pos.y + size.y / 2, size.x, drawPct ? Text::Format("%.0f%%", value * 100.) : text);
-    }
 }
 namespace ScrubberWindow {
     const int WindowFlags = UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize;
