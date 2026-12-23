@@ -2970,13 +2970,25 @@ void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, int startTime) {
 }
 Json::Value@ CallLiveApiPath(const string&in path) {
     AssertGoodPath(path);
-    return FetchLiveEndpoint(NadeoServices::BaseURLLive() + path);
+    auto route = NadeoServices::BaseURLLive() + path;
+    NadeoServices::AddAudience("NadeoLiveServices");
+    while (!NadeoServices::IsAuthenticated("NadeoLiveServices")) yield();
+    log_trace("[FetchLiveEndpoint] Requesting: " + route);
+    auto req = NadeoServices::Get("NadeoLiveServices", route);
+    req.Start();
+    while (!req.Finished()) yield();
+    return req.Json();
 }
 void CheckAndSetGameVersionSafe() {
-    EnsureGameVersionCompatibility();
-    if (!GameVersionSafe) {
-        WarnBadGameVersion();
-    }
+    if (GameVersionSafe) return;
+    TmGameVersion = GetApp().SystemPlatform.ExeVersion;
+    GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1;
+    KnownSafe = GameVersionSafe;
+    if (GameVersionSafe) return;
+    bool fromOpenplanet = GetStatusFromOpenplanet();
+    trace("Got GameVersionSafe status: " + fromOpenplanet);
+    GameVersionSafe = GameVersionSafe || fromOpenplanet || TmGameVersion == S_SavedOkayGameVersion;
+    if (!GameVersionSafe) WarnBadGameVersion();
 }
 void CheckMLFeedEnabled() {
     auto mlhook = Meta::GetPluginFromID("MLHook");
@@ -3189,7 +3201,19 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
     bool clickSetOffset = false;
     if (exit) {
         scrubberMgr.SetPlayback();
-        ExitSpectatingGhostAndCleanUp();
+        auto cp = GetApp().CurrentPlayground;
+        if (ps !is null && ps.UIManager !is null && cp !is null) {
+            if (spectateHook.lastLoadWsid.Length > 0) SendEvent_TMGame_Record_Spectate(spectateHook.lastLoadWsid);
+            spectateHook.lastLoadWsid = "";
+            if (scrubberMgr !is null) lastExitPauseAt = scrubberMgr.pauseAt;
+            SendEvent_TMGame_Record_Spectate_None();
+            Call_Ghosts_SetStartTime(ps, -1);
+            ps.UIManager.UIAll.UISequence = CGamePlaygroundUIConfig::EUISequence::Playing;
+            ps.UIManager.UIAll.ForceSpectator = false;
+            ps.UIManager.UIAll.SpectatorForceCameraType = 15;
+            ps.UIManager.UIAll.Spectator_SetForcedTarget_Clear();
+            ps.SpawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(cp.Players[0]).ScriptAPI), 0, 0, GetDefaultMapSpawn(ps), ps.Now);
+        }
     }
     if (reset) setProg = 0.0001;
     if (stepBack || stepFwd) {
@@ -3380,21 +3404,15 @@ void DrawScrubber() {
         auto btnWidthFull = btnWidth + ScrubberWindow::spacing.x;
         float setProg = scrubberMgr.pauseAt;
         if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
-        if (Math::Abs(t - setProg) > 2.0) {
-            log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
-        }
-        if (ShowAdvancedTools() && drawAdvOnTop) {
-            setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
-        }
+        if (Math::Abs(t - setProg) > 2.0) log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
+        if (ShowAdvancedTools() && drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
         bool clickTogglePause = false;
         bool expand = UI::Button(Icons::Expand + "##scrubber-expand", vec2(btnWidth, 0));
         UI::SameLine();
         clickTogglePause = DrawPlayPauseButton(btnWidth) || clickTogglePause;
         UI::SameLine();
         auto nbBtns = 4;
-        if (lastLoadedGhostRaceTime == 0 && mgr.Ghosts.Length > 0) {
-            lastLoadedGhostRaceTime = mgr.Ghosts[0].GhostModel.RaceTime;
-        }
+        if (lastLoadedGhostRaceTime == 0 && mgr.Ghosts.Length > 0) lastLoadedGhostRaceTime = mgr.Ghosts[0].GhostModel.RaceTime;
         float scrubberWidth = (UI::GetCursorPos().x + UI::GetContentRegionAvail().x - btnWidthFull * nbBtns - ScrubberWindow::spacing.x);
         UI::SetNextItemWidth(scrubberWidth / UI::GetScale());
         UpdateMaxScrubberTime(ps);
@@ -3406,11 +3424,7 @@ void DrawScrubber() {
         setProg = UI::SliderFloat("##ghost-scrub", setProg, minTime, Math::Max(maxTime, t), fmtString, UI::SliderFlags::NoInput);
         bool startedScrub = UI::IsItemClicked();
         clickTogglePause = (UI::IsItemHovered() && !scrubberMgr.isScrubbing && UI::IsMouseClicked(UI::MouseButton::Right)) || clickTogglePause;
-        if (progBefore != setProg && scrubberMgr.isScrubbing) {
-            if (UI::IsKeyDown(UI::Key::LeftShift)) {
-                setProg = (setProg - progBefore) * 0.1 + progBefore;
-            }
-        }
+        if (progBefore != setProg && scrubberMgr.isScrubbing && UI::IsKeyDown(UI::Key::LeftShift)) setProg = (setProg - progBefore) * 0.1 + progBefore;
         UI::SameLine();
         bool changeCurrSpeed = UI::Button(currSpeedLabel + "##scrubber-next-speed", vec2(btnWidth, 0));
         bool currSpeedBw = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
@@ -3421,50 +3435,32 @@ void DrawScrubber() {
         bool shouldSoftenEngineSounds = scrubberMgr.IsPaused || scrubberMgr.playbackSpeed <= 0.5 || scrubberMgr.isScrubbing;
         if (shouldSoftenEngineSounds && S_SoftenEngineSounds) {
             if (EngineSounds::Apply()) EngineSounds::SetEngineSoundVdB_SpawnCoro_Debounced((Math::Clamp(scrubberMgr.playbackSpeed, 0.1, 0.8) - 0.1));
-        } else {
-            EngineSounds::Unapply();
-        }
-        if (toggleAdv) {
-            showAdvanced = !showAdvanced;
-        }
+        } else EngineSounds::Unapply();
+        if (toggleAdv) showAdvanced = !showAdvanced;
         if (ShowAdvancedTools()) {
-            if (!drawAdvOnTop)
-                setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
+            if (!drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
             else if (toggleAdv) {
                 UI::AlignTextToFramePadding();
                 UI::Text("");
             }
         }
-        if (startedScrub) {
-            scrubberMgr.StartScrubWatcher();
-        }
+        if (startedScrub) scrubberMgr.StartScrubWatcher();
         if (expand) {
-            if (S_ShowWindow && !UI::IsOverlayShown()) {
-                UI::ShowOverlay();
-            } else {
+            if (S_ShowWindow && !UI::IsOverlayShown()) UI::ShowOverlay();
+            else {
                 S_ShowWindow = !S_ShowWindow;
-                if (S_ShowWindow && !UI::IsOverlayShown()) {
-                    UI::ShowOverlay();
-                }
+                if (S_ShowWindow && !UI::IsOverlayShown()) UI::ShowOverlay();
             }
         }
-        if (clickTogglePause && !scrubberMgr.isScrubbing) {
-            scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
-        } else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) {
-            scrubberMgr.pauseAt = t;
-        } else if (((t*setProg == 0. && t != setProg) || (t > 0.)) && Math::Abs(t - setProg) > 0.01f) {
+        if (clickTogglePause && !scrubberMgr.isScrubbing) scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
+        else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) scrubberMgr.pauseAt = t;
+        else if (((t * setProg == 0. && t != setProg) || (t > 0.)) && Math::Abs(t - setProg) > 0.01f) {
             log_debug('t and setProg different: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
             scrubberMgr.SetProgress(setProg, scrubberMgr.isScrubbing);
             t = setProg;
         }
-        if (changeCurrSpeed || currSpeedBw) {
-            scrubberMgr.CyclePlaybackSpeed(currSpeedBw);
-        }
-        auto wpos = UI::GetWindowPos();
-        auto wsize = UI::GetWindowSize();
-        if (Within(UI::GetMousePos(), vec4(wpos, wsize))) {
-            lastHover = Time::Now;
-        }
+        if (changeCurrSpeed || currSpeedBw) scrubberMgr.CyclePlaybackSpeed(currSpeedBw);
+        if (Within(UI::GetMousePos(), vec4(UI::GetWindowPos(), UI::GetWindowSize()))) lastHover = Time::Now;
     }
     UI::End();
     ScrubberWindow::AfterWindowEnd();
@@ -3482,9 +3478,7 @@ void DrawTextWithStroke(const vec2&in pos, const string&in text, vec4 textColor,
 bool DrawUnlockTimelineButton(CSmArenaRulesMode@ ps) {
     UI::BeginDisabled(IsTimerUnlocked(ps) || IsPlayerDriving());
     auto ret = UI::Button("Unlock Timeline");
-    if (ret) {
-        UnlockPlaygroundTimer(ps);
-    }
+    if (ret) UnlockPlaygroundTimer(ps);
     UI::EndDisabled();
     return ret;
 }
@@ -3498,14 +3492,8 @@ void DrawUnlockTimelinePromptWindow() {
     if (UI::Begin("G++ Timeline Unlock", g_ShowUnlockTimerPrompt)) {
         UI::TextWrapped("You can unlock the timeline to skip forward in a ghost. \\$f80Experimental.\n\n\\$iNote: The button is disabled while you are driving. Spectate a ghost to enable the unlock button.\n");
         if (IsTimerUnlocked(ps)) {
-            if (UI::Button("Close Window")) {
-                g_ShowUnlockTimerPrompt = false;
-            }
-        } else {
-            if (DrawUnlockTimelineButton(ps)) {
-                g_ShowUnlockTimerPrompt = false;
-            }
-        }
+            if (UI::Button("Close Window")) g_ShowUnlockTimerPrompt = false;
+        } else if (DrawUnlockTimelineButton(ps)) g_ShowUnlockTimerPrompt = false;
         UI::Separator();
         S_SuppressUnlockTimelinePrompt = UI::Checkbox("Don't remind me again?", S_SuppressUnlockTimelinePrompt);
     }
@@ -3525,47 +3513,6 @@ void DrawValLabel(float v, const string&in l) {
 }
 void DrawValLabel(bool v, const string&in l) {
     DrawValLabel(tostring(v), l);
-}
-void EnsureGameVersionCompatibility() {
-    if (GameVersionSafe) return;
-    TmGameVersion = GetApp().SystemPlatform.ExeVersion;
-    GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1;
-    KnownSafe = GameVersionSafe;
-    if (GameVersionSafe) return;
-    bool fromOpenplanet = GetStatusFromOpenplanet();
-    trace("Got GameVersionSafe status: " + fromOpenplanet);
-    GameVersionSafe = GameVersionSafe
-        || fromOpenplanet
-        || TmGameVersion == S_SavedOkayGameVersion;
-}
-void ExitSpectatingGhost() {
-    if (scrubberMgr !is null) lastExitPauseAt = scrubberMgr.pauseAt;
-    auto ps = GetApp().PlaygroundScript;
-    if (ps is null || ps.UIManager is null) return;
-    SendEvent_TMGame_Record_Spectate_None();
-}
-void ExitSpectatingGhostAndCleanUp() {
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    auto cp = GetApp().CurrentPlayground;
-    if (ps is null || ps.UIManager is null || cp is null) return;
-    if (spectateHook.lastLoadWsid.Length > 0) SendEvent_TMGame_Record_Spectate(spectateHook.lastLoadWsid);
-    spectateHook.lastLoadWsid = "";
-    ExitSpectatingGhost();
-    Call_Ghosts_SetStartTime(ps, -1);
-    ps.UIManager.UIAll.UISequence = CGamePlaygroundUIConfig::EUISequence::Playing;
-    ps.UIManager.UIAll.ForceSpectator = false;
-    ps.UIManager.UIAll.SpectatorForceCameraType = 15;
-    ps.UIManager.UIAll.Spectator_SetForcedTarget_Clear();
-    ps.SpawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(cp.Players[0]).ScriptAPI), 0, 0, GetDefaultMapSpawn(ps), ps.Now);
-}
-Json::Value@ FetchLiveEndpoint(const string&in route) {
-    NadeoServices::AddAudience("NadeoLiveServices");
-    while (!NadeoServices::IsAuthenticated("NadeoLiveServices")) yield();
-    log_trace("[FetchLiveEndpoint] Requesting: " + route);
-    auto req = NadeoServices::Get("NadeoLiveServices", route);
-    req.Start();
-    while (!req.Finished()) yield();
-    return req.Json();
 }
 ManagerDesc@ FindManager(uint wantedTypeId) {
     if (GetApp().GameScene is null) return null;
