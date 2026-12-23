@@ -151,18 +151,6 @@ string                   TmGameVersion;
 ToggleHook               toggleHook;
 UnapplyHookFn@[]         unapplyHookFns;
 dictionary               warnTracker;
-string get_CurrentMap() {
-    auto map = GetApp().RootMap;
-    return map is null ? "" : map.MapInfo.MapUid;
-}
-string get_currSpeedLabel() {
-    return Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed);
-}
-uint get_CurrVehicleVisId() {
-    auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
-    if (gc is null) return 0x0FF00000;
-    return Dev::GetOffsetUint32(gc, 0x2c8);
-}
 int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
         _o_gcp_consts_off = int16(GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks")) - 0x58;
@@ -619,7 +607,7 @@ class GhostFinder {
     string         uid;
     GhostFinder() {
         trace('GhostFinder init');
-        uid = CurrentMap;
+        uid = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
     }
     void AddJsonTime(ref@ jsonObj) {
         auto j = cast<Json::Value>(jsonObj);
@@ -2770,7 +2758,7 @@ void DrawScrubber() {
         clickTogglePause = (UI::IsItemHovered() && !scrubberMgr.isScrubbing && UI::IsMouseClicked(UI::MouseButton::Right)) || clickTogglePause;
         if (progBefore != setProg && scrubberMgr.isScrubbing && UI::IsKeyDown(UI::Key::LeftShift)) setProg = (setProg - progBefore) * 0.1 + progBefore;
         UI::SameLine();
-        bool changeCurrSpeed = UI::Button(currSpeedLabel + "##scrubber-next-speed", vec2(btnWidth, 0));
+        bool changeCurrSpeed = UI::Button(Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed) + "##scrubber-next-speed", vec2(btnWidth, 0));
         bool currSpeedBw = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
         UI::SameLine();
         UI::BeginDisabled(S_AlwaysShowAdv);
@@ -3109,11 +3097,13 @@ void ManuallyAdvanceScrubberAfterAutoUnlock() {
     _MASAAU_Running = false;
 }
 void MapCoro() {
-    s_currMap = CurrentMap;
+    s_currMap = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
+    string uid;
     while (true) {
         sleep(273);
-        if (s_currMap == CurrentMap) continue;
-        s_currMap = CurrentMap;
+        uid = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
+        if (s_currMap == uid) continue;
+        s_currMap = uid;
         lastSpectatedGhostRaceTime = 0;
         lastLoadedGhostRaceTime = 0;
         maxTime = 0.;
@@ -4051,7 +4041,8 @@ namespace GPSScrubbing {
         UI::End();
         ScrubberWindow::AfterWindowEnd();
         if (S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)) {
-            auto visId = CurrVehicleVisId;
+            auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
+            uint visId = gc is null ? 0x0FF00000 : Dev::GetOffsetUint32(gc, 0x2c8);
             if (visId < 0x0F000000 && visId & 0x04000000 != 0) DrawInputsForVisId(visId);
         }
     }
