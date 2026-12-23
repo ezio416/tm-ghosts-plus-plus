@@ -225,7 +225,6 @@ MwId get_UserId() {
     auto userMgr = GetApp().Network.ClientManiaAppPlayground.UserMgr;
     return userMgr is null || userMgr.Users.Length == 0 ? MwId(256) : userMgr.Users[0].Id;
 }
-funcdef void          LBRecordMapF(uint rank, uint time, Json::Value@ j);
 funcdef HttpResponse@ ReqHandlerFunc(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body);
 funcdef bool          UnapplyHookFn();
 enum EStart {
@@ -807,70 +806,18 @@ class GhostBitReader {
     }
 }
 class GhostFinder {
-    bool isLoading = false;
-    bool gotNbPlayers = false;
-    bool gotTopRecords = false;
-    int nbPlayers = -1;
-    int worstTime = -1;
-    string uid;
-    nat2[] knownTimes;
     Json::Value@[] apiRespForTimes;
+    bool           gotTopRecords = false;
+    bool           initStarted   = false;
+    bool           isLoading     = false;
+    nat2[]         knownTimes;
+    int            nbPlayers     = -1;
+    string         uid;
+    int            worstTime     = -1;
     GhostFinder() {
         trace('GhostFinder init');
         uid = CurrentMap;
         if (uid.Length == 0) return;
-    }
-    int get_NbRecords() {
-        return knownTimes.Length;
-    }
-    void ForEachLBRecord(LBRecordMapF@ f) {
-        for (uint i = 0; i < knownTimes.Length; i++) {
-            auto rt = knownTimes[i];
-            auto j = apiRespForTimes[i];
-            f(rt.x, rt.y, j);
-        }
-    }
-    void ForLBRecord(uint index, LBRecordMapF@ f) {
-        auto rt = knownTimes[index];
-        auto j = apiRespForTimes[index];
-        f(rt.x, rt.y, j);
-    }
-    void EnsureLoaded() {
-        if (!initStarted) startnew(CoroutineFunc(this.Init));
-    }
-    private bool initStarted = false;
-    void Init() {
-        if (initStarted) return;
-        initStarted = true;
-        log_trace('GhostFinder.Init');
-        while (!S_ShowWindow) yield();
-        if (uid != s_currMap) return;
-        log_trace('GhostFinder.Init running');
-        await({
-            startnew(CoroutineFunc(this.LoadNbPlayers)),
-            startnew(CoroutineFunc(this.LoadTopRecords))
-        });
-        log_trace('GhostFinder.Init complete');
-    }
-    bool get_IsInitialized() {
-        return gotNbPlayers && gotTopRecords;
-    }
-    void LoadNbPlayers() {
-        gotNbPlayers = true;
-        log_trace('done load nb players');
-    }
-    void LoadTopRecords() {
-        auto records = Live::GetMapRecordsMeat("Personal_Best", uid, true, 100);
-        AddJsonTimes(records);
-        gotTopRecords = true;
-        log_trace('done load top records');
-    }
-    void AddJsonTimes(Json::Value@ arr) {
-        awaitable@[] coros;
-        for (uint i = 0; i < arr.Length; i++) {
-            coros.InsertLast(startnew(CoroutineFuncUserdata(AddJsonTime), arr[i]));
-        }
-        await(coros);
     }
     void AddJsonTime(ref@ jsonObj) {
         auto j = cast<Json::Value>(jsonObj);
@@ -883,9 +830,6 @@ class GhostFinder {
         j['login'] = login;
         j['name'] = name;
         Cache::AddLogin(accountId, login, name);
-        AddTime(rank, time, j);
-    }
-    void AddTime(uint rank, uint time, Json::Value@ j) {
         bool inserted = false;
         if (knownTimes.Length > 0 && rank < knownTimes[knownTimes.Length-1].x) {
             for (uint i = 0; i < knownTimes.Length; i++) {
@@ -930,12 +874,28 @@ class GhostFinder {
         log_trace('FindAroundTime (' + time + ', ' + nb + '): ' + Text::Join(ret, ", "));
         return ret;
     }
+    void Init() {
+        if (initStarted) return;
+        initStarted = true;
+        log_trace('GhostFinder.Init');
+        while (!S_ShowWindow) yield();
+        if (uid != s_currMap) return;
+        log_trace('GhostFinder.Init running');
+        log_trace('done load nb players');
+        auto arr = Live::GetMapRecordsMeat("Personal_Best", uid, true, 100);
+        awaitable@[] coros;
+        for (uint i = 0; i < arr.Length; i++) coros.InsertLast(startnew(CoroutineFuncUserdata(AddJsonTime), arr[i]));
+        await(coros);
+        gotTopRecords = true;
+        log_trace('done load top records');
+        log_trace('GhostFinder.Init complete');
+    }
 }
 class GhostInputRow {
+    int            cpNumber = 0;
     TmInputChange@ input;
-    int cpNumber = 0;
-    bool isFinish = false;
-    int64 time;
+    bool           isFinish = false;
+    int64          time;
     GhostInputRow(TmInputChange@ c) {
         @input = c;
         time = c is null ? 0 : c.Time;
@@ -945,50 +905,40 @@ class GhostInputRow {
         isFinish = finish;
         time = t;
     }
-    bool get_IsCheckpoint() { return input is null && (cpNumber > 0 || isFinish); }
+    bool get_IsCheckpoint() {
+        return input is null && (cpNumber > 0 || isFinish);
+    }
 }
 class GhostInputsParser {
-    ReferencedGhost@ rGhost;
-    GhostBitReader@ buf;
-    int ticks;
-    int tickIx;
+    GhostBitReader@  buf;
+    bool             curBrake = false;
+    uint8            curChar = 0;
+    bool             curGas = false;
+    bool             curHorn = false;
+    uint16           curMouseX = 0;
+    uint16           curMouseY = 0;
+    int8             curSteer = 0;
+    uint64           curStates = 0;
     TmInputChange@[] inputs;
-    EStart started = EStart::NotStarted;
-    bool sameChar = false;
-    bool sameVech = false;
-    uint64 curStates = 0;
-    uint16 curMouseX = 0;
-    uint16 curMouseY = 0;
-    int8 curSteer = 0;
-    bool curGas = false;
-    bool curBrake = false;
-    bool curHorn = false;
-    uint8 curChar = 0;
+    ReferencedGhost@ rGhost;
+    bool             sameChar = false;
+    bool             sameVech = false;
+    EStart           started = EStart::NotStarted;
+    int              ticks;
+    int              tickIx;
+    bool get_Done() {
+        return tickIx >= ticks;
+    }
     GhostInputsParser(CGameCtnGhost@ ghost) {
         @rGhost = ReferencedGhost(ghost);
         @buf = GetRawGhostInputDataReader(ghost);
         ticks = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).ticks;
-        if (ticks < 0 || uint(ticks) > 4 * 1024 * 1024) {
-            throw("ghost input tick count looks invalid (" + ticks + ")");
-        }
+        if (ticks < 0 || uint(ticks) > 4 * 1024 * 1024) throw("ghost input tick count looks invalid (" + ticks + ")");
     }
     ~GhostInputsParser() {
-        if (rGhost !is null) {
-            rGhost.Release();
-            @rGhost = null;
-        }
-    }
-    bool get_Done() { return tickIx >= ticks; }
-    int get_TicksParsed() { return tickIx; }
-    int get_TicksTotal() { return ticks; }
-    void ParseAll() {
-        while (!Done) ParseTick();
-    }
-    void ParseAllAsync(int budgetMs) {
-        while (!Done) {
-            if (ParseChunk(budgetMs)) break;
-            yield();
-        }
+        if (rGhost is null) return;
+        rGhost.Release();
+        @rGhost = null;
     }
     bool ParseChunk(int budgetMs) {
         int sliceStart = Time::Now;
@@ -1009,16 +959,11 @@ class GhostInputsParser {
                 started = EStart(uint(states) & 3);
                 if (started == EStart::VehicleMix) started = EStart::Vehicle;
             }
-            if (onlyHorn) {
-                curStates = (GhostInputWithoutPulse(curStates) & ~uint64(0x60)) | (states << 5);
-            } else {
-                curStates = states;
-            }
+            if (onlyHorn) curStates = (GhostInputWithoutPulse(curStates) & ~uint64(0x60)) | (states << 5);
+            else curStates = states;
             curHorn = (curStates & (0x3 << 5)) != 0;
             different = true;
-        } else {
-            curStates = GhostInputWithoutPulse(curStates);
-        }
+        } else curStates = GhostInputWithoutPulse(curStates);
         bool sameMouse = buf.ReadBit() > 0;
         if (!sameMouse) {
             curMouseX = buf.ReadUInt16();
@@ -1026,15 +971,14 @@ class GhostInputsParser {
             different = true;
         }
         switch (started) {
-            case EStart::Character: {
+            case EStart::Character:
                 sameChar = buf.ReadBit() > 0;
                 if (!sameChar) {
                     curChar = buf.ReadByte();
                     different = true;
                 }
                 break;
-            }
-            case EStart::Vehicle: {
+            case EStart::Vehicle:
                 sameVech = buf.ReadBit() > 0;
                 if (!sameVech) {
                     curSteer = buf.ReadSByte();
@@ -1042,32 +986,43 @@ class GhostInputsParser {
                     curBrake = buf.ReadBit() > 0;
                     different = true;
                 }
-                break;
-            }
         }
-        if (different) {
-            inputs.InsertLast(TmInputChange(i, curStates, curMouseX, curMouseY, curSteer, curGas, curBrake, curHorn, curChar));
-        }
+        if (different) inputs.InsertLast(TmInputChange(i, curStates, curMouseX, curMouseY, curSteer, curGas, curBrake, curHorn, curChar));
         tickIx = i + 1;
     }
 }
 class GhostInputsLoader {
-    SaveGhostsTab@ owner;
-    CGameCtnGhost@ ghost;
-    GhostInputsParser@ parser;
-    GhostInputsSource source;
-    uint64 devCpPtr;
-    ClearTask@ devTask;
+    string                         cancelReason;
     Ghosts_PP::CheckpointIxTime@[] cps;
-    GhostInputRow@[] rows;
-    int rowsFromChanges = -1;
-    uint gen;
-    int64 startMs;
-    int64 endMs;
-    bool finished = false;
-    bool failed = false;
-    string cancelReason;
-    string error;
+    uint64                         devCpPtr;
+    ClearTask@                     devTask;
+    int64                          endMs;
+    string                         error;
+    bool                           failed          = false;
+    bool                           finished        = false;
+    uint                           gen;
+    CGameCtnGhost@                 ghost;
+    SaveGhostsTab@                 owner;
+    GhostInputsParser@             parser;
+    GhostInputRow@[]               rows;
+    int                            rowsFromChanges = -1;
+    GhostInputsSource              source;
+    int64                          startMs;
+    bool get_Active() {
+        return !finished && !failed && cancelReason.Length == 0;
+    }
+    int get_ChangesCount() {
+        return parser is null ? 0 : parser.inputs.Length;
+    }
+    int64 get_ElapsedMs() {
+        return (endMs > 0 ? endMs : Time::Now) - startMs;
+    }
+    string get_EtaText() {
+        return parser is null || parser.tickIx < 256 ? "estimating…" : "ETA " + Time::Format(ElapsedMs * int64(parser.ticks - parser.tickIx) / parser.tickIx);
+    }
+    float get_Progress() {
+        return parser is null || parser.ticks <= 0 ? 0.0f : float(parser.tickIx) / float(parser.ticks);
+    }
     GhostInputsLoader(CGameCtnGhost@ g, uint generation, SaveGhostsTab@ tab, GhostInputsSource src = GhostInputsSource::ClipManager) {
         @ghost = g;
         @owner = tab;
@@ -1081,6 +1036,12 @@ class GhostInputsLoader {
         } catch {
             warn("Ghost Inputs: checkpoints unavailable: " + getExceptionInfo());
         }
+    }
+    void _ReleaseDevTask() {
+        if (devTask is null) return;
+        ClearTask@ task = devTask;
+        @devTask = null;
+        task.Release();
     }
     void EnsureRows() {
         int n = parser is null ? 0 : parser.inputs.Length;
@@ -1103,70 +1064,44 @@ class GhostInputsLoader {
         rows = merged;
         rowsFromChanges = n;
     }
-    bool get_Active() { return !finished && !failed && cancelReason.Length == 0; }
-    int64 get_ElapsedMs() { return (endMs > 0 ? endMs : Time::Now) - startMs; }
-    int get_ChangesCount() { return parser is null ? 0 : parser.inputs.Length; }
-    float get_Progress() {
-        return parser is null || parser.TicksTotal <= 0 ? 0.0f : float(parser.TicksParsed) / float(parser.TicksTotal);
-    }
-    string get_EtaText() {
-        if (parser is null || parser.TicksParsed < 256) return "estimating…";
-        int64 remaining = int64(parser.TicksTotal - parser.TicksParsed);
-        int64 etaMs = ElapsedMs * remaining / parser.TicksParsed;
-        return "ETA " + Time::Format(etaMs);
-    }
     void Run() {
         try {
             while (true) {
-                if (!StillCurrent()) { _ReleaseDevTask(); return; }
+                if (!StillCurrent()) {
+                    _ReleaseDevTask();
+                    return;
+                }
                 if (parser.ParseChunk(GhostInputsParseSliceMs)) break;
                 yield();
             }
             finished = true;
             endMs = Time::Now;
             _ReleaseDevTask();
-            trace("Ghost Inputs: parsed " + ChangesCount + " input changes from "
-                + parser.TicksTotal + " ticks in " + ElapsedMs + " ms");
+            trace("Ghost Inputs: parsed " + ChangesCount + " input changes from " + parser.ticks + " ticks in " + ElapsedMs + " ms");
         } catch {
             failed = true;
             endMs = Time::Now;
             _ReleaseDevTask();
             error = getExceptionInfo();
-            warn("Ghost Inputs: parse failed at tick " + parser.TicksParsed + "/" + parser.TicksTotal
-                + " (" + ChangesCount + " changes parsed): " + error);
+            warn("Ghost Inputs: parse failed at tick " + parser.tickIx + "/" + parser.ticks + " (" + ChangesCount + " changes parsed): " + error);
         }
     }
-    void _ReleaseDevTask() {
-        if (devTask is null) return;
-        ClearTask@ task = devTask;
-        @devTask = null;
-        task.Release();
-    }
     bool StillCurrent() {
-        if (owner is null || gen != owner.inputsGen) {
-            cancelReason = "superseded";
-        } else if (!owner.showInputsWindow) {
-            cancelReason = "window closed";
-        } else if (source == GhostInputsSource::DevDataFileMgr) {
-            if (Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG) != devCpPtr) {
-                cancelReason = "playground changed";
-            } else {
-                return true;
-            }
+        if (owner is null || gen != owner.inputsGen) cancelReason = "superseded";
+        else if (!owner.showInputsWindow) cancelReason = "window closed";
+        else if (source == GhostInputsSource::DevDataFileMgr) {
+            if (Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG) == devCpPtr) return true;
+            cancelReason = "playground changed";
         } else {
             auto mgr = GhostClipsMgr::Get(GetApp());
-            if (mgr is null) {
-                cancelReason = "no ghost manager";
-            } else {
-                for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-                    if (mgr.Ghosts[i].GhostModel is ghost) return true;
-                }
+            if (mgr is null) cancelReason = "no ghost manager";
+            else {
+                for (uint i = 0; i < mgr.Ghosts.Length; i++) if (mgr.Ghosts[i].GhostModel is ghost) return true;
                 cancelReason = "ghost unloaded";
             }
         }
         endMs = Time::Now;
-        trace("Ghost Inputs: parse cancelled (" + cancelReason + ") at tick "
-            + parser.TicksParsed + "/" + parser.TicksTotal);
+        trace("Ghost Inputs: parse cancelled (" + cancelReason + ") at tick " + parser.tickIx + "/" + parser.ticks);
         return false;
     }
 }
@@ -1403,8 +1338,8 @@ class LeaderboardTab : Tab {
     }
     void DrawInner() override {
         if (g_GhostFinder is null) return;
-        g_GhostFinder.EnsureLoaded();
-        if (!g_GhostFinder.IsInitialized) {
+        if (!g_GhostFinder.initStarted) startnew(CoroutineFunc(g_GhostFinder.Init));
+        if (!g_GhostFinder.gotTopRecords) {
             UI::Text("Loading...");
             return;
         }
@@ -1415,54 +1350,43 @@ class LeaderboardTab : Tab {
             UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
             UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 80.);
             UI::TableSetupColumn("Load", UI::TableColumnFlags::WidthFixed, 50.);
-            UI::ListClipper clip(g_GhostFinder.NbRecords);
+            UI::ListClipper clip(g_GhostFinder.knownTimes.Length);
             while (clip.Step())
                 for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
                     UI::PushID(i);
-                    g_GhostFinder.ForLBRecord(i, LBRecordMapF(this.DrawRecordRow));
+                    UI::TableNextColumn();
+                    UI::AlignTextToFramePadding();
+                    UI::Text(tostring(g_GhostFinder.knownTimes[i].x) + ".");
+                    UI::TableNextColumn();
+                    Cache::DrawPlayerFavButton(g_GhostFinder.apiRespForTimes[i]['login']);
+                    UI::TableNextColumn();
+                    UI::Text(string(g_GhostFinder.apiRespForTimes[i]['name']));
+                    UI::TableNextColumn();
+                    UI::Text(Time::Format(g_GhostFinder.knownTimes[i].y));
+                    UI::TableNextColumn();
+                    UI::BeginDisabled(loading.Find(g_GhostFinder.apiRespForTimes[i]['accountId']) != -1);
+                    if (UI::Button("Load##" + g_GhostFinder.knownTimes[i].x)) startnew(CoroutineFuncUserdata(this.LoadRecord), g_GhostFinder.apiRespForTimes[i]);
+                    UI::EndDisabled();
                     UI::PopID();
                 }
             UI::EndTable();
         }
         UI::PopStyleColor();
     }
-    void DrawRecordRow(uint rank, uint time, Json::Value@ j) {
-        UI::TableNextRow();
-        UI::TableNextColumn();
-        UI::AlignTextToFramePadding();
-        UI::Text(tostring(rank) + ".");
-        UI::TableNextColumn();
-        Cache::DrawPlayerFavButton(j['login']);
-        UI::TableNextColumn();
-        string name = j['name'];
-        UI::Text(name);
-        UI::TableNextColumn();
-        UI::Text(Time::Format(time));
-        UI::TableNextColumn();
-        UI::BeginDisabled(IsCurrLoadingGhost(j['accountId']));
-        if (UI::Button("Load##" + rank)) startnew(CoroutineFuncUserdata(this.LoadRecord), j);
-        UI::EndDisabled();
-    }
-    bool IsCurrLoadingGhost(const string&in wsid) {
-        return loading.Find(wsid) >= 0;
-    }
     void LoadRecord(ref@ refJson) {
         auto j = cast<Json::Value>(refJson);
         auto wsid = j['accountId'];
-        bool doNotLoad = IsCurrLoadingGhost(wsid) || IsGhostLoaded(j);
+        bool doNotLoad = loading.Find(wsid) != -1 || IsGhostLoaded(j);
         loading.InsertLast(wsid);
         if (doNotLoad) {
             Notify("Ghost already loaded: " + string(j['name']) + " / " + Time::Format(int(j['time'])));
             sleep(1000);
         } else SendEvent_TMGame_Record_Toggle(wsid);
-        RemoveFromLoading(wsid);
+        auto ix = loading.Find(wsid);
+        if (ix >= 0) loading.RemoveAt(ix);
     }
     void OnMapChange() override {
         loading = {};
-    }
-    void RemoveFromLoading(const string&in wsid) {
-        auto ix = loading.Find(wsid);
-        if (ix >= 0) loading.RemoveAt(ix);
     }
 }
 class LoadGhostsTab : Tab {
@@ -1943,7 +1867,7 @@ class SaveGhostsTab : Tab {
         loader.EnsureRows();
         GhostInputRow@[]@ rows = loader.rows;
         if (loader.Active) {
-            UI::ProgressBar(loader.Progress, vec2(-1, 0), loader.parser.TicksParsed + " / " + loader.parser.TicksTotal + " ticks · " + loader.EtaText);
+            UI::ProgressBar(loader.Progress, vec2(-1, 0), loader.parser.tickIx + " / " + loader.parser.ticks + " ticks · " + loader.EtaText);
             UI::Text(inputs.Length + " input changes (so far) · " + loader.cps.Length + " CPs");
             UI::Dummy(vec2(0, 4));
         } else if (loader.finished) {
@@ -1951,7 +1875,7 @@ class SaveGhostsTab : Tab {
             UI::Text(inputs.Length + " input changes · " + loader.cps.Length + " CPs · parsed in " + Time::Format(loader.ElapsedMs) + " \\$<\\$ab4 | \\$i Decode of inputs may have errors. Please report issues. \\$>");
             UI::Dummy(vec2(0, 4));
         } else if (loader.failed) {
-            UI::Text("Parsing failed at tick " + loader.parser.TicksParsed + " / " + loader.parser.TicksTotal + " after " + inputs.Length + " changes: " + loader.error);
+            UI::Text("Parsing failed at tick " + loader.parser.tickIx + " / " + loader.parser.ticks + " after " + inputs.Length + " changes: " + loader.error);
             UI::Dummy(vec2(0, 4));
         } else {
             UI::Text("Parsing cancelled (" + loader.cancelReason + "); " + inputs.Length + " input changes (partial).");
@@ -3084,7 +3008,7 @@ uint16 GetOffset(const string&in className, const string&in memberName) {
 }
 TmInputChange@[]@ GetProcessedGhostInputData(CGameCtnGhost@ ghost) {
     GhostInputsParser parser(ghost);
-    parser.ParseAll();
+    while (!parser.Done) parser.ParseTick();
     return parser.inputs;
 }
 GhostBitReader@ GetRawGhostInputDataReader(CGameCtnGhost@ ghost) {
@@ -4275,7 +4199,10 @@ namespace Ghosts_PP {
     }
     IInputChange@[]@ GetGhostInputDataAsync(CGameCtnGhost@ ghost, int budgetMs) {
         GhostInputsParser parser(ghost);
-        parser.ParseAllAsync(budgetMs);
+        while (!parser.Done) {
+            if (parser.ParseChunk(budgetMs)) break;
+            yield();
+        }
         IInputChange@[] ret = array<IInputChange@>(parser.inputs.Length);
         auto @data = parser.inputs;
         for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
