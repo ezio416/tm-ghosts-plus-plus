@@ -1,56 +1,19 @@
-const uint64   BASE_ADDR_END                          = Dev::BaseAddressEnd();
-const vec4     c_black                                = vec4(0, 0, 0, 1);
-const vec4     c_blue                                 = vec4(0, 0, 1, 1);
-const vec4     c_green                                = vec4(0, 1, 0, 1);
-const vec4     c_half_transparent                     = vec4(1, 1, 1, .5);
-const vec4     c_red                                  = vec4(1, 0, 0, 1);
-const vec4     c_transparent;
-const vec4     c_white                                = vec4(1);
-const string   CACHE_FAVORITES_FILE                   = IO::FromStorageFolder("favorite_players.jsons");
-const string   CACHE_LOGINS_FILE                      = IO::FromStorageFolder("player_names.jsons");
-const string   CACHE_MAPS_FILE                        = IO::FromStorageFolder("maps.jsons");
-const string   CAudioSourceEngine_SetVolumeDB_Pattern = "F3 0F 11 3F F3 0F 11 83 ?? 00 00 00 F3 0F 11 73 ?? E9 ?? ?? ?? ?? 48 8B 03 48 8D 7B ?? BA 00 30 01 10";
-const string   configUrl                              = "https://openplanet.dev/plugin/ghosts-pp/config/version-compat";
-const uint     disableTime                            = 3000;
-const uint16   GameSceneOffset                        = GetOffset("CGameCtnApp", "GameScene");
-const int      GhostInputsParseSliceMs                = 8;
-const string   GHOSTS_DIR                             = IO::FromStorageFolder("ghosts/");
-const uint16   GhostsOffset                           = GetOffset("NGameGhostClips_SMgr", "Ghosts");
-const uint16   GhostInstIdsOffset                     = GhostsOffset + 0x10;
-const uint     GhostVisOffset                         = 0xA8;
-const string   HOSTNAME                               = "127.0.0.1";
-const string   INDEX_GHOSTS_FILE                      = IO::FromStorageFolder("ghost_index.jsons");
-const string[] KnownSafeVersions                      = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
-const float    lbPctFromEdge                          = 0.10;
-const string   MenuTitle                              = "\\$dd5" + Icons::HandPointerO + "\\$z " + PluginName;
-const float    nTextStrokeCopies                      = 32;
-const uint16   O_APP_CURR_PG                          = GetOffset("CTrackMania", "CurrentPlayground");
-const uint16   O_APP_GAMECAM                          = GetOffset("CGameCtnApp", "GameScene") + 0x10;
-const uint16   O_CSMARENARULES_MAXGHOSTALPHA          = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
-const uint16   O_CTNGHOST_PRESTIGE                    = GetOffset("CGameCtnGhost", "LightTrailColor") - 0x10;
-const uint16   O_CTN_GHOST_CHECKPOINTS_BUF            = GetOffset("CGameCtnGhost", "NbRespawns") + 0x8;
-const uint16   O_CTN_GHOST_PLAYER_INPUTS_BUF          = GetOffset("CGameCtnGhost", "Validate_GameModeCustomData") + (0x1A0 - 0x188);
-const uint16   O_CTNGHOST_SKINPACKDESC                = GetOffset("CGameCtnGhost", "ModelIdentAuthor") + 0x20;
-const uint16   O_GAMECAM_ACTIVE_CAM_TYPE              = 0x1A8;
-const uint16   O_GAMECAM_CURR_VEHICLE_VIS_ID          = 0x2C8;
-const uint16   O_GAMECAM_USE_ALT                      = 0x24;
-const uint16   O_GAMECTNAPP_BACKTOMENUCALLED          = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
-const uint16   O_GAMESSCENE_TIME                      = GetOffset("ISceneVis", "ScenePhy") - 0xC;
-const uint16   O_GHOSTCLIPPLAYER_EDMEDIATRACKS        = GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks");
-const uint16   O_GhostClipsMgr_ClipPlayer1            = 0x30;
-const uint16   O_GhostClipsMgr_ClipPlayer2            = O_GhostClipsMgr_ClipPlayer1 + 0x20;
-const uint16   O_ISceneVis_HackScene                  = GetOffset("ISceneVis", "HackScene");
-const string   Pattern_CameraUpdatePosCall            = "E8 ?? ?? ?? ?? 8B F0 85 C0 74 ?? 8B 43 08";
-const string   PluginName                             = Meta::ExecutingPlugin().Name;
-const uint     PORT                                   = 29907;
-const string   HTTP_BASE_URL                          = "http://" + HOSTNAME + ":" + PORT + "/";
-const bool     S_HideSetOffset                        = true;
-const string   SetFocusedRecord_PageUID               = "SetFocusedRecord";
-const uint     SpecialUserProfileOffset               = 0x28;
-const string   SETFOCUSEDRECORD_SCRIPT_TXT            = ' #Const C_PageUID "SetFocusedRecord"\n #Include "TextLib" as TL\n #Const C_RecordStatus_Loading 0\n #Const C_RecordStatus_Loaded 1\n #Const C_RecordStatus_Followed 2\nVoid MLHookLog(Text _Msg) {\n    SendCustomEvent("MLHook_LogMe_" ^ C_PageUID, [_Msg]);\n}\nVoid CheckIncoming() {\n    declare Text[][] MLHook_Inbound_SetFocusedRecord for ClientUI = [];\n    foreach (Event in MLHook_Inbound_SetFocusedRecord) {\n        MLHookLog("Inbound: " ^ TL::Join(", ", Event));\n        if (Event.count < 2) continue;\n        if (Event[0] == "SetSpectating") {\n            declare Text TMGame_Record_SpectatorTargetAccountId for ClientUI = "";\n            TMGame_Record_SpectatorTargetAccountId = Event[1];\n        } else if (Event[0] == "SetGhostLoading") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus[Event[1]] = C_RecordStatus_Loading;\n            TMGame_Record_RecordsStatusUpdate += 1;\n        } else if (Event[0] == "SetGhostLoaded") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus[Event[1]] = C_RecordStatus_Loaded;\n            TMGame_Record_RecordsStatusUpdate += 1;\n        } else if (Event[0] == "SetGhostUnloaded") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus.removekey(Event[1]);\n            TMGame_Record_RecordsStatusUpdate += 1;\n        }\n    }\n    MLHook_Inbound_SetFocusedRecord = [];\n}\nmain() {\n    declare Boolean ShouldRun = TL::EndsWith("_Local", Playground.ServerInfo.ModeName);\n    while (ShouldRun) {\n        CheckIncoming();\n        yield;\n    }\n}\n// declare Text TMGame_Record_SpectatorTargetAccountId for ClientUI = "";\n';
-const int      TABLE_FLAGS                            = UI::TableFlags::SizingStretchProp | UI::TableFlags::RowBg;
-const double   TAU                                    = 6.28318530717958647692;
-const uint     UNLOCK_TIMER_AMOUNT                    = 0x2000000;
+const string   CACHE_FAVORITES_FILE          = IO::FromStorageFolder("favorite_players.jsons");
+const string   CACHE_LOGINS_FILE             = IO::FromStorageFolder("player_names.jsons");
+const string   configUrl                     = "https://openplanet.dev/plugin/ghosts-pp/config/version-compat";
+const string   GHOSTS_DIR                    = IO::FromStorageFolder("ghosts/");
+const uint16   GhostInstIdsOffset            = GetOffset("NGameGhostClips_SMgr", "Ghosts") + 0x10;
+const string   HTTP_BASE_URL                 = "http://127.0.0.1:" + 29907 + "/";
+const string   INDEX_GHOSTS_FILE             = IO::FromStorageFolder("ghost_index.jsons");
+const string[] KnownSafeVersions             = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
+const uint16   O_APP_CURR_PG                 = GetOffset("CTrackMania", "CurrentPlayground");
+const uint16   O_APP_GAMECAM                 = GetOffset("CGameCtnApp", "GameScene") + 0x10;
+const uint16   O_CSMARENARULES_MAXGHOSTALPHA = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
+const uint16   O_GAMECTNAPP_BACKTOMENUCALLED = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
+const string   PluginName                    = Meta::ExecutingPlugin().Name;
+const string   SetFocusedRecord_PageUID      = "SetFocusedRecord";
+const int      TABLE_FLAGS                   = UI::TableFlags::SizingStretchProp | UI::TableFlags::RowBg;
+const uint     UNLOCK_TIMER_AMOUNT           = 0x2000000;
 [Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                                                                                                      bool               S_ScrubberWhenUIOff               = true;
 [Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                                                                                                                 bool               S_ScrubberWhenOverlayOff          = true;
 [Setting category="Scrubber Size / Pos" name="Center Scrubber (X axis; \\$f80Overrides X Position\\$z)"]                                                                                              bool               S_ScrubberCenterX                 = true;
@@ -104,12 +67,9 @@ HttpResponse             _404_Response                          = HttpResponse(4
 bool                     _MASAAU_Running                        = false;
 int16                    _o_gcp_consts_off                      = 0;
 uint                     allowSetStartTimeNow_BeforeEq          = 0;
-bool                     g_AllowNextForceGhostDespiteNowBlock   = true;
-AroundRank               g_AroundRankTab;
 bool                     g_BlockAllGhostsSetTimeNow             = true;
 bool                     g_BlockNextClearForcedTarget;
 bool                     g_BlockNextGhostsSetTimeAny;
-bool                     g_BlockNextGhostsSetTimeReset;
 bool                     g_BlockNextSpawnPlayer;
 DebugCacheTab            g_DebugCacheTab;
 DebugClipsTab            g_DebugClips;
@@ -125,27 +85,22 @@ UI::Font@                g_fontMono;
 UI::Font@                g_fontStd;
 GhostFinder@             g_GhostFinder;
 bool                     g_Initialized                          = false;
-Intervals                g_IntervalsTab;
 LeaderboardTab           g_LeaderboardTab;
 LoadGhostsTab            g_LoadGhostTab;
 MedalsTab                g_Medals;
-NearTime                 g_NearTimeTab;
 int                      g_NvgFont                              = nvg::LoadFont("DroidSans.ttf");
 int                      g_NvgFontBold                          = nvg::LoadFont("DroidSans-bold.ttf");
-PBTab                    g_PBTab;
 PlayersTab               g_Players;
 SavedTab                 g_Saved;
 SaveGhostsTab            g_SaveGhostTab;
 ScrubberDebugTab         g_ScrubDebug;
 bool                     g_ShowUnlockTimerPrompt                = false;
-bool                     g_ThrowOnDoPause                       = false;
 UrlTab                   g_UrlTab;
 bool                     GameVersionSafe                        = false;
-bool                     ghostAddSkipIntercept                  = false;
 uint16                   GhostClipsMgrOffset                    = 0;
 dictionary               ghostWsidsLoaded;
 dictionary               ghostWsidsLoading;
-FunctionHookHelperAsync@ Hook_CameraUpdatePos                   = FunctionHookHelperAsync(Pattern_CameraUpdatePosCall, 0x0, 0, "_OnCameraUpdatePos", Dev::PushRegisters::Basic, true);
+FunctionHookHelperAsync@ Hook_CameraUpdatePos                   = FunctionHookHelperAsync("E8 ?? ?? ?? ?? 8B F0 85 C0 74 ?? 8B 43 08", 0x0, 0, "_OnCameraUpdatePos", Dev::PushRegisters::Basic, true);
 FunctionHookHelper@      Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 8, 0, "After_UpdateMTClipCurrTime", Dev::PushRegisters::SSE, true);
 float                    inputs_padding                         = -1;
 bool                     isLoadingGhosts                        = false;
@@ -154,13 +109,11 @@ bool                     KnownSafe                              = false;
 uint                     lastBlockedSetStartTimeNow             = 1;
 float                    lastClipLength                         = 1.0;
 uint                     lastDraw_StartTime                     = 0;
-double                   lastExitPauseAt;
 vec2                     lastFov;
 int                      lastGhostsStartOrSpawnTime;
 uint                     lastHover;
 uint                     lastLoadedGhostRaceTime                = 0;
 iso4                     lastLoc;
-uint                     lastRefresh                            = 0;
 nat3                     lastRenderLoadingCounts;
 uint                     lastRenderLoadingInProg                = 0;
 uint                     lastSetForcedCamera                    = 1;
@@ -176,9 +129,7 @@ int                      LoadingGhosts_NbDone                   = 0;
 int                      LoadingGhosts_NbError                  = 0;
 int                      LoadingGhosts_NbTotal                  = 0;
 AnimMgr@                 lbAnimMgr;
-int                      m_NewGhostOffset                       = 0;
 double                   maxTime                                = 0.;
-double                   maxTimePre                             = 0.;
 MemPatcher               MP_Set338Pattern1                      = MemPatcher("03 00 00 F3 0F 11 91 ?? 03 00 00 76", { 3 }, { "90 90 90 90 90 90 90 90" });
 MemPatcher               MP_Set338Pattern2                      = MemPatcher("CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3", { 4 }, { "90 90 90 90 90 90 90 90" });
 vec2                     pendingScroll;
@@ -193,8 +144,8 @@ ScrubberMgr              scrubberMgr;
 HttpServer@              server;
 int                      setGhostStartTimeNextFrame             = 0;
 bool                     showAdvanced                           = false;
-SpectateHook@            spectateHook                           = SpectateHook();
-const Tab@[]@            tabs                                   = { @g_PBTab, @g_NearTimeTab, @g_AroundRankTab, @g_IntervalsTab, @g_Favorites, @g_LoadGhostTab, @g_SaveGhostTab, @g_Saved, @g_Players, @g_Medals, @g_DebugTab, @g_DebugClips, @g_ScrubDebug, @g_UrlTab, @g_LeaderboardTab };
+SpectateHook             spectateHook;
+const Tab@[]@            tabs                                   = { PBTab(), NearTime(), AroundRank(), Intervals(), @g_Favorites, @g_LoadGhostTab, @g_SaveGhostTab, @g_Saved, @g_Players, @g_Medals, @g_DebugTab, @g_DebugClips, @g_ScrubDebug, @g_UrlTab, @g_LeaderboardTab };
 ClearTask@[]             tasksToClear;
 string                   TmGameVersion;
 ToggleHook               toggleHook;
@@ -210,11 +161,11 @@ string get_currSpeedLabel() {
 uint get_CurrVehicleVisId() {
     auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
     if (gc is null) return 0x0FF00000;
-    return Dev::GetOffsetUint32(gc, O_GAMECAM_CURR_VEHICLE_VIS_ID);
+    return Dev::GetOffsetUint32(gc, 0x2c8);
 }
 int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
-        _o_gcp_consts_off = int16(O_GHOSTCLIPPLAYER_EDMEDIATRACKS) - 0x58;
+        _o_gcp_consts_off = int16(GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks")) - 0x58;
         if (TmGameVersion.Length == 0) TmGameVersion = GetApp().SystemPlatform.ExeVersion;
         warn("Adjusting GCP consts offset for version since >= 24-6-20: " + TmGameVersion + "; new offset: " + _o_gcp_consts_off);
         warn("O_GHOSTCLIPPLAYER_CURR_TIME: " + Text::Format("0x%04x", O_GHOSTCLIPPLAYER_CURR_TIME));
@@ -222,36 +173,16 @@ int16 get_O_GCP_CONSTS_OFF() {
     return _o_gcp_consts_off;
 }
 uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME()        { return 0x1A4 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_DT_COEF_1A8()      { return 0x1A8 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_DO_MOTION_INTERP() { return 0x30C + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_TOTAL_TIME()       { return 0x320 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_3()     { return 0x324 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE() { return 0x330 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_FRAME_DELTA()      { return 0x2F8 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME2()       { return 0x2FC + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_1()     { return 0x1A8 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_2()     { return 0x300 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_START_TIME()       { return 0x308 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_IS_PLAYING()       { return 0x30C + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME3()       { return 0x328 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_FRAME_DELTA2()     { return 0x32C + O_GCP_CONSTS_OFF; }
-int get_PlayerPBTime() {
-    if (GetApp().RootMap is null) return -1;
-    auto scoreMgr = GetApp().Network.ClientManiaAppPlayground is null ? null : GetApp().Network.ClientManiaAppPlayground.ScoreMgr;
-    return scoreMgr is null ? -1 : scoreMgr.Map_GetRecord_v2(UserId, GetApp().RootMap.EdChallengeId, "PersonalBest", "", "TimeAttack", "");
-}
-MwId get_UserId() {
-    auto userMgr = GetApp().Network.ClientManiaAppPlayground.UserMgr;
-    return userMgr is null || userMgr.Users.Length == 0 ? MwId(256) : userMgr.Users[0].Id;
-}
-void set_ActiveCam(uint value) {
-    if (value < 0x12 || 0x15 < value) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
-    auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
-    if (gc is null) return;
-    auto ac = Dev::GetOffsetUint32(gc, O_GAMECAM_ACTIVE_CAM_TYPE);
-    if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, O_GAMECAM_ACTIVE_CAM_TYPE, value);
-    else warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
-}
 funcdef bool UnapplyHookFn();
 enum EStart {
     NotStarted,
@@ -414,9 +345,9 @@ class DebugClipsTab : Tab {
         if (mgr is null) return;
         auto clip1 = GetMainClipPlayer(mgr);
         auto clip2 = GetPBClipPlayer(mgr);
-        DrawClip("clip1", clip1, Dev::GetOffsetUint64(mgr, O_GhostClipsMgr_ClipPlayer1), GetGhostClipPlayerDebugValues(clip1));
+        DrawClip("clip1", clip1, Dev::GetOffsetUint64(mgr, 0x30), GetGhostClipPlayerDebugValues(clip1));
         UI::Separator();
-        DrawClip("clip2 (PB clip)", clip2, Dev::GetOffsetUint64(mgr, O_GhostClipsMgr_ClipPlayer2), GetGhostClipPlayerDebugValues(clip2));
+        DrawClip("clip2 (PB clip)", clip2, Dev::GetOffsetUint64(mgr, 0x50), GetGhostClipPlayerDebugValues(clip2));
         if (clip2 !is null && clip2.Clip !is null) UI::Text("Tracks: " + clip2.Clip.Tracks.Length);
         if (clip2 !is null && UI::Button("Explore PB Clip")) ExploreNod("PB Clip", clip2);
     }
@@ -515,10 +446,10 @@ class DGameCtnGhost : RawBufferElem {
         super(Dev::ForceCast<uint64>(nod).Get(), 0x330);
     }
     DGameCtnGhost_CPs@ get_Checkpoints() {
-        return DGameCtnGhost_CPs(this.GetBuffer(O_CTN_GHOST_CHECKPOINTS_BUF, 0x8));
+        return DGameCtnGhost_CPs(this.GetBuffer(GetOffset("CGameCtnGhost", "NbRespawns") + 0x8, 0x8));
     }
     DGameCtnGhost_PlayerInputs@ get_Inputs() {
-        return DGameCtnGhost_PlayerInputs(this.GetBuffer(O_CTN_GHOST_PLAYER_INPUTS_BUF, 0x18));
+        return DGameCtnGhost_PlayerInputs(this.GetBuffer(GetOffset("CGameCtnGhost", "Validate_GameModeCustomData") + (0x1A0 - 0x188), 0x18));
     }
 }
 class DGameCtnGhost_CP : RawBufferElem {
@@ -579,8 +510,7 @@ class FavoritesTab : PlayersTab {
         if (GetApp().RootMap is null) return;
         sleep(200);
         if (GetApp().RootMap is null || GetApp().PlaygroundScript is null) return;
-        auto net = GetApp().Network;
-        while (net.ClientManiaAppPlayground is null || net.ClientManiaAppPlayground.UILayers.Length < 10) yield();
+        while (GetApp().Network.ClientManiaAppPlayground is null || GetApp().Network.ClientManiaAppPlayground.UILayers.Length < 10) yield();
         if (GetApp().RootMap is null) return;
         Json::Value@[] @favs = {};
         Cache::GetFavoritesFromNameFilter("", favs);
@@ -925,7 +855,7 @@ class GhostInputsLoader {
                     _ReleaseDevTask();
                     return;
                 }
-                if (parser.ParseChunk(GhostInputsParseSliceMs)) break;
+                if (parser.ParseChunk(8)) break;
                 yield();
             }
             finished = true;
@@ -1398,16 +1328,18 @@ class NearTime : Tab {
     }
 }
 class PBTab : Tab {
-    int pbTime;
+    int pbTime = -1;
     PBTab() {
         super("Near PB");
-        pbTime = -1;
     }
     void DrawInner() override {
         UI::Text("Ranks Below PB");
     }
     void OnMapChange() override {
-        pbTime = PlayerPBTime;
+        pbTime = -1;
+        auto cmap = GetApp().Network.ClientManiaAppPlayground;
+        if (GetApp().RootMap is null || cmap is null || cmap.ScoreMgr is null) return;
+        pbTime = cmap.ScoreMgr.Map_GetRecord_v2(cmap.UserMgr.Users.Length == 0 ? MwId(256) : cmap.UserMgr.Users[0].Id, GetApp().RootMap.EdChallengeId, "PersonalBest", "", "TimeAttack", "");
     }
 }
 class PlayersTab : Tab {
@@ -1979,7 +1911,6 @@ class ScrubberMgr {
         log_debug("ScubberMgr init pauseAt: " + pauseAt);
     }
     void ResetAll() {
-        m_NewGhostOffset = 0;
         lastSetGhostOffset = 0;
         pauseAt = 0;
         isScrubbing = false;
@@ -2065,7 +1996,15 @@ class ScrubberMgr {
             if (currFrame !is null && currFrame.IdName == "DialogConfirmClose") ResetAll();
         }
         bool isSpectating = IsSpectatingGhost();
-        if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) ActiveCam = uint(S_SpecCamera);
+        if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) {
+            if (S_SpecCamera < 0x12 || 0x15 < S_SpecCamera) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
+            auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
+            if (gc !is null) {
+                auto ac = Dev::GetOffsetUint32(gc, 0x1a8);
+                if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, 0x1a8, uint(S_SpecCamera));
+                else warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
+            }
+        }
         if (!isSpectating) {
             lastSetForcedCamera = 1;
             lastSpectatedGhostInstanceId.Value = uint(-1);
@@ -2075,7 +2014,7 @@ class ScrubberMgr {
         else kinematicsControlPatch.Unapply();
         if (isSpectating) {
             auto currDur = ps.Now - newStartTime;
-            if (currDur > 0 && app.GameScene !is null) Dev::SetOffset(app.GameScene, O_GAMESSCENE_TIME, currDur);
+            if (currDur > 0 && app.GameScene !is null) Dev::SetOffset(app.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, currDur);
         }
         Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
         if (pauseAt > 50.0 && (IsPaused || !unpausedFlag)) {
@@ -2368,7 +2307,7 @@ void Render() {
         if (lbAnimMgr.Update(IsSpectatingGhost())) {
             float screenH = Display::GetHeight();
             float screenW = Display::GetWidth();
-            float lbHeight = lbPctFromEdge * screenH;
+            float lbHeight = 0.1 * screenH;
             nvg::Reset();
             nvg::BeginPath();
             nvg::FillColor(vec4(0, 0, 0, 1));
@@ -2402,8 +2341,8 @@ void Render() {
     nvg::TextAlign(nvg::Align::Center | nvg::Align::Middle);
     auto pos = screen * vec2(.5, .2);
     nvg::FillColor(vec4(1));
-    for (float i = 0; i < nTextStrokeCopies; i++) {
-        float angle = TAU * float(i) / nTextStrokeCopies;
+    for (float i = 0; i < 32; i++) {
+        float angle = Math::PI * float(i) / 16;
         vec2 offs = vec2(Math::Sin(angle), Math::Cos(angle)) * fs / 10.;
         nvg::Text(pos + offs, _loadingStr);
     }
@@ -2432,7 +2371,7 @@ void RenderInterface() {
     if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_ShowWindow || !S_EnableInEditor && GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
     if (!Cache::hasDoneInit) startnew(Cache::Initialize);
     UI::SetNextWindowSize(600, 300, UI::Cond::FirstUseEver);
-    if (UI::Begin(MenuTitle, S_ShowWindow)) {
+    if (UI::Begin("\\$dd5" + Icons::HandPointerO + "\\$z " + PluginName, S_ShowWindow)) {
         if (GetApp().PlaygroundScript is null) {
             UI::Text("Please load a map in Solo mode");
 #if SIG_DEVELOPER
@@ -2637,7 +2576,6 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         scrubberMgr.SetPlayback();
         auto cp = GetApp().CurrentPlayground;
         if (ps !is null && ps.UIManager !is null && cp !is null) {
-            if (scrubberMgr !is null) lastExitPauseAt = scrubberMgr.pauseAt;
             MLHook::Queue_PG_SendCustomEvent("TMGame_Record_Spectate", { "" });
             Call_Ghosts_SetStartTime(ps, -1);
             ps.UIManager.UIAll.UISequence = CGamePlaygroundUIConfig::EUISequence::Playing;
@@ -2802,7 +2740,7 @@ void DrawScrubber() {
     ScrubberWindow::SetUpWindow();
     if (UI::Begin("scrubber", ScrubberWindow::WindowFlags)) {
         if (!GameVersionSafe) throw("Call to unsafe dev method");
-        bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, GhostVisOffset) != 1;
+        bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1;
         double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
         lastDraw_StartTime = uint(startTime);
         double t = (double(ps.Now) - startTime) + double(scrubberMgr.subSecondOffset);
@@ -2925,7 +2863,7 @@ NGameGhostClips_SMgr@ Get(CGameCtnApp@ app) {
     if (GhostClipsMgrOffset == 0) {
         auto wantedTypeId = Reflection::GetType("NGameGhostClips_SMgr").ID;
         if (GetApp().GameScene is null) return null;
-        auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
+        auto mgrsListOff = GetOffset("ISceneVis", "HackScene") - 0x18;
         auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
         if (mgrs is null) return null;
         auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
@@ -2977,10 +2915,10 @@ NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(NGameGhostClips_SMgr@ m
     return null;
 }
 CGameCtnMediaClipPlayer@ GetMainClipPlayer(NGameGhostClips_SMgr@ mgr) {
-    return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, O_GhostClipsMgr_ClipPlayer1));
+    return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, 0x30));
 }
 CGameCtnMediaClipPlayer@ GetPBClipPlayer(NGameGhostClips_SMgr@ mgr) {
-    return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, O_GhostClipsMgr_ClipPlayer2));
+    return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, 0x50));
 }
 uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
     if (ps is null) return 0x0FF00000;
@@ -3396,7 +3334,6 @@ void Update_ML_SyncAll() {
 }
 double UpdateMaxScrubberTime(CSmArenaRulesMode@ ps = null, bool resetBeforeUpdate = false) {
     maxTime = resetBeforeUpdate ? 0.0 : Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
-    maxTimePre = maxTime;
     if (ps !is null && IsSpectatingGhost()) UnlockPlaygroundTimer(ps);
     return maxTime;
 }
@@ -3438,7 +3375,6 @@ bool _CGSHPI_CloseInGameMenu(CMwStack&in stack) {
     return true;
 }
 bool _Ghost_Add(CMwStack&in stack, CMwNod@ nod) {
-    if (ghostAddSkipIntercept) return true;
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null || ps.Now < 1000) return true;
     if (scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
@@ -3544,7 +3480,6 @@ bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
     auto ghost = mgr is null ? null : GetGhostFromInstanceId(mgr, ghostInstId.Value);
     if (ghost !is null) log_trace('SetForcedTarget_Ghost: ' + (ghost is null ? "null" : string(ghost.GhostModel.GhostNickname)) + " / InstanceId: " + Text::Format("#%08x", lastSpectatedGhostInstanceId.Value) + " / RaceTime: " + lastSpectatedGhostRaceTime);
     else log_info("SetForcedTarget_Ghost called for a ghost that does not exist; inst id: " + Text::Format("#%08x", ghostInstId.Value));
-    g_AllowNextForceGhostDespiteNowBlock = false;
     lastSpectatedGhostInstanceId = ghostInstId;
     lastSpectatedGhostRaceTime = ghost is null ? 0 : ghost.GhostModel.RaceTime;
     g_SaveGhostTab.StartWatchGhostsLoopLoop();
@@ -3757,10 +3692,10 @@ namespace Cache {
         PopulateFromFile(Logins, LoginsArr, CACHE_LOGINS_FILE);
         PopulateFromFile(Favorites, FavoritesArr, CACHE_FAVORITES_FILE, true);
         PopulateFromFile(Ghosts, GhostsArr, INDEX_GHOSTS_FILE);
-        PopulateFromFile(Maps, MapsArr, CACHE_MAPS_FILE);
+        PopulateFromFile(Maps, MapsArr, IO::FromStorageFolder("maps.jsons"));
         PopulateLoginNames();
         if (server is null) {
-            @server = HttpServer(HOSTNAME, PORT);
+            @server = HttpServer("127.0.0.1", 29907);
             if (server.state != ServerState::NotStarted) throw("Cannot start HTTP server twice.");
             @server.socket = Net::Socket();
             log_info("Starting server: " + server.host + ":" + server.port);
@@ -3871,7 +3806,7 @@ namespace EngineSounds {
     uint64 setVolumePtr;
     bool Apply() {
         if (applied) return true;
-        if (setVolumePtr == 0) setVolumePtr = Dev::FindPattern(CAudioSourceEngine_SetVolumeDB_Pattern);
+        if (setVolumePtr == 0) setVolumePtr = Dev::FindPattern("F3 0F 11 3F F3 0F 11 83 ?? 00 00 00 F3 0F 11 73 ?? E9 ?? ?? ?? ?? 48 8B 03 48 8D 7B ?? BA 00 30 01 10");
         if (setVolumePtr == 0) return false;
         setVolumeOrigBytes = Dev::Patch(setVolumePtr, "90 90 90 90");
         applied = true;
