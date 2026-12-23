@@ -15,6 +15,8 @@ const uint     disableTime                            = 3000;
 const uint16   GameSceneOffset                        = GetOffset("CGameCtnApp", "GameScene");
 const int      GhostInputsParseSliceMs                = 8;
 const string   GHOSTS_DIR                             = IO::FromStorageFolder("ghosts/");
+const uint16   GhostsOffset                           = GetOffset("NGameGhostClips_SMgr", "Ghosts");
+const uint16   GhostInstIdsOffset                     = GhostsOffset + 0x10;
 const uint     GhostVisOffset                         = 0xA8;
 const string   HOSTNAME                               = "127.0.0.1";
 const string   INDEX_GHOSTS_FILE                      = IO::FromStorageFolder("ghost_index.jsons");
@@ -35,6 +37,8 @@ const uint16   O_GAMECAM_USE_ALT                      = 0x24;
 const uint16   O_GAMECTNAPP_BACKTOMENUCALLED          = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
 const uint16   O_GAMESSCENE_TIME                      = GetOffset("ISceneVis", "ScenePhy") - 0xC;
 const uint16   O_GHOSTCLIPPLAYER_EDMEDIATRACKS        = GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks");
+const uint16   O_GhostClipsMgr_ClipPlayer1            = 0x30;
+const uint16   O_GhostClipsMgr_ClipPlayer2            = O_GhostClipsMgr_ClipPlayer1 + 0x20;
 const uint16   O_ISceneVis_HackScene                  = GetOffset("ISceneVis", "HackScene");
 const string   PluginName                             = Meta::ExecutingPlugin().Name;
 const uint     PORT                                   = 29907;
@@ -398,17 +402,17 @@ class DebugClipsTab : Tab {
         CopiableLabel("ptr: " + Text::FormatPointer(ptr), Text::FormatPointer(ptr));
         UI::Text("Debug vals: " + Text::Join(debugVals, ", "));
         if (UI::Button("Pause " + name)) SetGhostClipPlayerPaused(clip, 3.0);
-        if (UI::Button("Unpause " + name)) SetGhostClipPlayerUnpaused(clip, 3.0, float(GhostClipsMgr::GetMaxGhostDuration(GetApp())) / 1000.);
+        if (UI::Button("Unpause " + name)) SetGhostClipPlayerUnpaused(clip, 3.0, float(GetMaxGhostDuration(GetApp())) / 1000.);
         UI::Unindent();
     }
     void DrawInner() override {
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) return;
-        auto clip1 = GhostClipsMgr::GetMainClipPlayer(mgr);
-        auto clip2 = GhostClipsMgr::GetPBClipPlayer(mgr);
-        DrawClip("clip1", clip1, Dev::GetOffsetUint64(mgr, GhostClipsMgr::O_GhostClipsMgr_ClipPlayer1), GetGhostClipPlayerDebugValues(clip1));
+        auto clip1 = GetMainClipPlayer(mgr);
+        auto clip2 = GetPBClipPlayer(mgr);
+        DrawClip("clip1", clip1, Dev::GetOffsetUint64(mgr, O_GhostClipsMgr_ClipPlayer1), GetGhostClipPlayerDebugValues(clip1));
         UI::Separator();
-        DrawClip("clip2 (PB clip)", clip2, Dev::GetOffsetUint64(mgr, GhostClipsMgr::O_GhostClipsMgr_ClipPlayer2), GetGhostClipPlayerDebugValues(clip2));
+        DrawClip("clip2 (PB clip)", clip2, Dev::GetOffsetUint64(mgr, O_GhostClipsMgr_ClipPlayer2), GetGhostClipPlayerDebugValues(clip2));
         if (clip2 !is null && clip2.Clip !is null) UI::Text("Tracks: " + clip2.Clip.Tracks.Length);
         if (clip2 !is null && UI::Button("Explore PB Clip")) ExploreNod("PB Clip", clip2);
     }
@@ -418,7 +422,7 @@ class DebugGhostsTab : Tab {
         super("[D] Ghosts");
     }
     void DrawInner() override {
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr !is null) for (uint i = 0; i < mgr.Ghosts.Length; i++) DrawDebugGhost(mgr.Ghosts[i], i);
     }
     void DrawDebugGhost(NGameGhostClips_SClipPlayerGhost@ gc, uint i) {
@@ -492,7 +496,7 @@ class DebugLaunchedPbGhostTab : Tab {
         super("[D] PB Ghost");
     }
     void DrawInner() override {
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) UI::Text(Icons::ExclamationTriangle + " GhostClipsMgr is null");
         UI::Columns(2);
         DrawValLabel(Ghosts_PP::GetLaunchedCpGhostIx(mgr), "PB Ghost Index");
@@ -939,7 +943,7 @@ class GhostInputsLoader {
             if (Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG) == devCpPtr) return true;
             cancelReason = "playground changed";
         } else {
-            auto mgr = GhostClipsMgr::Get(GetApp());
+            auto mgr = Get(GetApp());
             if (mgr is null) cancelReason = "no ghost manager";
             else {
                 for (uint i = 0; i < mgr.Ghosts.Length; i++) if (mgr.Ghosts[i].GhostModel is ghost) return true;
@@ -1694,7 +1698,7 @@ class SaveGhostsTab : Tab {
         super("Curr Ghosts");
     }
     void DrawInner() override {
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) return;
         if (mgr.Ghosts.Length == 0) {
             UI::Text("No ghosts loaded.");
@@ -1714,7 +1718,7 @@ class SaveGhostsTab : Tab {
             while (clip.Step())
                 for (int i = clip.DisplayStart; i < Math::Min(clip.DisplayEnd, mgr.Ghosts.Length); i++) {
                     UI::PushID(i);
-                    DrawSaveGhost(mgr.Ghosts[i], i, GhostClipsMgr::GetInstanceIdAtIx(mgr, i), int(i) == launchedCpIx);
+                    DrawSaveGhost(mgr.Ghosts[i], i, GetInstanceIdAtIx(mgr, i), int(i) == launchedCpIx);
                     UI::PopID();
                 }
             UI::EndTable();
@@ -1802,8 +1806,8 @@ class SaveGhostsTab : Tab {
             if (ps is null) throw("null playground script");
             if (S_SetGhostAlphaTo1) ps.Ghosts_SetMaxAlpha(S_GhostOpacitySolo);
             g_SaveGhostTab.StartWatchGhostsLoopLoop();
-            auto mgr = GhostClipsMgr::Get(GetApp());
-            auto id_ = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
+            auto mgr = Get(GetApp());
+            auto id_ = GetInstanceIdAtIx(mgr, i);
             if (int(mgr.Ghosts[i].GhostModel.RaceTime) < int(ps.Now) - lastSetStartTime) Call_Ghosts_SetStartTime(ps, ps.Now);
             g_BlockNextGhostsSetTimeAny = true;
             log_info("spectating ghost with instance id: " + id_);
@@ -1825,8 +1829,8 @@ class SaveGhostsTab : Tab {
         if (clicked) {
             auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
             if (ps is null) throw("null playground script");
-            auto mgr = GhostClipsMgr::Get(GetApp());
-            auto id_ = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
+            auto mgr = Get(GetApp());
+            auto id_ = GetInstanceIdAtIx(mgr, i);
             Update_ML_SetGhostUnloaded(NadeoServices::LoginToAccountId(mgr.Ghosts[i].GhostModel.GhostLogin));
             log_info("unloading ghost with instance id: " + id_);
             ps.GhostMgr.Ghost_Remove(MwId(id_));
@@ -1946,16 +1950,16 @@ class ScrubberMgr {
     }
     void DoPause() {
         log_debug("DoPause");
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) return;
-        GhostClipsMgr::PauseClipPlayers(mgr, pauseAt / 1000.);
+        PauseClipPlayers(mgr, pauseAt / 1000.);
         unpausedFlag = false;
     }
     void DoUnpause() {
         log_debug("DoUnpause");
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) return;
-        GhostClipsMgr::UnpauseClipPlayers(mgr, pauseAt / 1000., float(GhostClipsMgr::GetMaxGhostDuration(mgr)) / 1000.);
+        UnpauseClipPlayers(mgr, pauseAt / 1000., float(GetMaxGhostDuration(mgr)) / 1000.);
         unpausedFlag = true;
     }
     void ForceUnpause() {
@@ -1964,9 +1968,9 @@ class ScrubberMgr {
     void InitScrubberMgr() {
         auto ps = GetApp().PlaygroundScript;
         if (ps is null) return;
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) return;
-        auto lastGhostStartTime = GhostClipsMgr::GetCurrentGhostTime(mgr);
+        auto lastGhostStartTime = GetCurrentGhostTime(mgr);
         if (lastGhostStartTime > 0) pauseAt = ps.Now - lastGhostStartTime;
         log_debug("ScubberMgr init pauseAt: " + pauseAt);
     }
@@ -2027,8 +2031,8 @@ class ScrubberMgr {
         if (ps !is null) Call_Ghosts_SetStartTime(ps, int(newStartTime));
         if (!IsStdPlayback || !unpausedFlag) {
             log_debug("pause via setprog: " + IsStdPlayback + ", " + unpausedFlag);
-            auto mgr = GhostClipsMgr::Get(GetApp());
-            if (mgr !is null) GhostClipsMgr::PauseClipPlayers(mgr, pauseAt / 1000.);
+            auto mgr = Get(GetApp());
+            if (mgr !is null) PauseClipPlayers(mgr, pauseAt / 1000.);
             else log_debug("ScrubberMgr::SetProgress: mgr is null !?");
         }
         subSecondOffset = pauseAt > 0 ? pauseAt - Math::Floor(pauseAt) : Math::Ceil(pauseAt) - pauseAt;
@@ -2079,7 +2083,7 @@ class ScrubberMgr {
         }
         if (IsPaused || isScrubbing) Call_Ghosts_SetStartTime(ps, newStartTime);
         else if (!unpausedFlag && !isScrubbing && IsCustPlayback) {
-            auto td = GhostClipsMgr::AdvanceClipPlayersByDelta(GhostClipsMgr::Get(app), playbackSpeed);
+            auto td = AdvanceClipPlayersByDelta(Get(app), playbackSpeed);
             if (td.x < 0) {
                 pauseAt = 0.0;
                 DoPause();
@@ -2235,7 +2239,7 @@ class ToggleHook : MLHook::HookMLEventsByType {
     void OnToggleGhost(const string&in wsid) {
         if (debounceToggles.Exists(wsid)) return;
         debounceToggles[wsid] = true;
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) return;
         if (!ghostWsidsLoaded.Exists(wsid)) {
             yield();
@@ -2250,8 +2254,8 @@ class ToggleHook : MLHook::HookMLEventsByType {
             if (mgr.Ghosts[i].GhostModel.GhostLogin != login) continue;
             if (bestTime < 0 || int(mgr.Ghosts[i].GhostModel.RaceTime) < bestTime) {
                 bestIds.RemoveRange(0, bestIds.Length);
-                bestIds.InsertLast(GhostClipsMgr::GetInstanceIdAtIx(mgr, i));
-            } else if (int(mgr.Ghosts[i].GhostModel.RaceTime) == bestTime) bestIds.InsertLast(GhostClipsMgr::GetInstanceIdAtIx(mgr, i));
+                bestIds.InsertLast(GetInstanceIdAtIx(mgr, i));
+            } else if (int(mgr.Ghosts[i].GhostModel.RaceTime) == bestTime) bestIds.InsertLast(GetInstanceIdAtIx(mgr, i));
         }
         auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
         for (int i = bestIds.Length - 1; i >= 0; i--) ps.GhostMgr.Ghost_Remove(bestIds[i]);
@@ -2537,6 +2541,15 @@ void AddSimpleTooltip(const string&in msg) {
     UI::TextWrapped(msg);
     UI::EndTooltip();
 }
+vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 1.0) {
+    auto mainClip = GetMainClipPlayer(mgr);
+    auto player = mainClip !is null ? mainClip : GetPBClipPlayer(mgr);
+    if (player is null) return vec2();
+    auto d = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_FRAME_DELTA) * playbackSpeed;
+    auto t = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME) + d;
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
+    return vec2(t, d);
+}
 void AssertGoodPath(string&in path) {
     if (path.Length <= 0 || !path.StartsWith("/")) throw("API Paths should start with '/'!");
 }
@@ -2768,13 +2781,13 @@ void DrawScrubber() {
     if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
     ScrubberWindow::BeforeRender();
     if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(app.InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(ScrubberWindow::pos, ScrubberWindow::size)))) lastHover = Time::Now;
-    auto @mgr = GhostClipsMgr::Get(app);
+    auto @mgr = Get(app);
     if (!((isSpectating || S_ShowScrubberBeforeStart && (int(ps.StartTime) - ps.Now > 0 || uint(playerStartTime) > ps.Now) || Time::Now - lastHover < S_HoverHideDelay) && scrubberMgr !is null && mgr !is null)) {
         UI::PopFont();
         return;
     }
     if (isSpectating && S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden) && (!S_HideInputsIfOnlyGhost || mgr.Ghosts.Length > 1) && mgr.Ghosts.Length > 0 && ps !is null) {
-        auto g = GhostClipsMgr::GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(ps));
+        auto g = GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(ps));
         if (g !is null) {
             auto ghostVisId = Dev::GetOffsetUint32(g, 0x0);
             if (ghostVisId < 0x0F000000 && ghostVisId & 0x04000000 != 0) DrawInputsForVisId(ghostVisId);
@@ -2903,6 +2916,68 @@ void ForceGhostAlphaLoop() {
         }
     }
 }
+NGameGhostClips_SMgr@ Get(CGameCtnApp@ app) {
+    if (app.GameScene is null) return null;
+    if (GhostClipsMgrOffset == 0) {
+        auto wantedTypeId = Reflection::GetType("NGameGhostClips_SMgr").ID;
+        if (GetApp().GameScene is null) return null;
+        auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
+        auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
+        if (mgrs is null) return null;
+        auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
+        for (uint i = 0; i < mgrCount; i++)
+            if (Dev::GetOffsetUint32(mgrs, i * 0x18) == wantedTypeId) {
+                GhostClipsMgrOffset = Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10) * 0x8 + 0x10;
+                break;
+            }
+        if (GhostClipsMgrOffset == 0) return null;
+    }
+    return Dev::ForceCast<NGameGhostClips_SMgr@>(Dev::GetOffsetNod(app.GameScene, GhostClipsMgrOffset)).Get();
+}
+uint GetCurrentGhostTime(NGameGhostClips_SMgr@ mgr) {
+    if (mgr.Ghosts.Length == 0) return uint(-1);
+    auto clipPlayer = GetMainClipPlayer(mgr);
+    if (clipPlayer is null) @clipPlayer = GetPBClipPlayer(mgr);
+    if (clipPlayer is null) {
+        warn("no loaded ghosts");
+        return uint(-1);
+    }
+    return Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
+}
+uint GetMaxGhostDuration(CGameCtnApp@ app) {
+    return GetMaxGhostDuration(Get(app));
+}
+uint GetMaxGhostDuration(NGameGhostClips_SMgr@ mgr) {
+    uint maxTime = 0;
+    for (uint i = 0; i < mgr.Ghosts.Length; i++) maxTime = Math::Max(mgr.Ghosts[i].GhostModel.RaceTime, maxTime);
+    return maxTime;
+}
+uint GetInstanceIdAtIx(NGameGhostClips_SMgr@ mgr, uint ix) {
+    if (mgr is null) return uint(-1);
+    auto bufOffset = GhostInstIdsOffset;
+    auto bufPtr = Dev::GetOffsetUint64(mgr, bufOffset);
+    auto bufLen = Dev::GetOffsetUint32(mgr, bufOffset + 0xC);
+    auto bufCapacity = Dev::GetOffsetUint32(mgr, bufOffset + 0x10);
+    if (bufLen == 0 || bufCapacity == 0 || bufLen <= ix || bufPtr == 0 || bufPtr % 8 != 0) return uint(-1);
+    auto slot = Dev::ReadUInt32(bufPtr + (bufCapacity * 4) + ix * 4);
+    return (Dev::ReadUInt32(bufPtr + slot * 4) & 0xFF000000) + slot;
+}
+NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(NGameGhostClips_SMgr@ mgr, uint instanceId) {
+    auto lsb = instanceId & 0x000FFFFF;
+    auto bufCapacity = Dev::GetOffsetUint32(mgr, GhostInstIdsOffset + 0x10);
+    if (lsb > bufCapacity) {
+        warn('unexpectedly high ghost instance ID: ' + Text::Format("0x%08x", lsb));
+        return null;
+    }
+    for (uint i = 0; i < bufCapacity; i++) if (GetInstanceIdAtIx(mgr, i) == instanceId) return mgr.Ghosts[i];
+    return null;
+}
+CGameCtnMediaClipPlayer@ GetMainClipPlayer(NGameGhostClips_SMgr@ mgr) {
+    return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, O_GhostClipsMgr_ClipPlayer1));
+}
+CGameCtnMediaClipPlayer@ GetPBClipPlayer(NGameGhostClips_SMgr@ mgr) {
+    return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, O_GhostClipsMgr_ClipPlayer2));
+}
 uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
     if (ps is null) return 0x0FF00000;
     auto currInstIdOffset = GetOffset("CGamePlaygroundUIConfig", "SpectatorCamAutoLatitude") - 0x14;
@@ -2954,7 +3029,7 @@ void InitGP() {
 }
 bool IsGhostLoaded(Json::Value@ j) {
     int time = int(j['time']);
-    auto mgr = GhostClipsMgr::Get(GetApp());
+    auto mgr = Get(GetApp());
     for (uint i = 0; i < mgr.Ghosts.Length; i++) {
         auto gm = mgr.Ghosts[i].GhostModel;
         if (int(gm.RaceTime) == time && gm.GhostNickname == j['name']) return true;
@@ -3074,6 +3149,10 @@ void OnUpdatedGpsScrubbingSetting() {
     Hook_UpdateMediatrackerClipCurrentTime.SetApplied(S_EnableGPSScrubbing);
     if (!S_EnableGPSScrubbing) GPSScrubbing::_SetActiveClip(null);
 }
+void PauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
+    SetGhostClipPlayerPaused(GetMainClipPlayer(mgr), currTime);
+    SetGhostClipPlayerPaused(GetPBClipPlayer(mgr), currTime);
+}
 void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, float value, int fillDir = 0, bool drawPct = false) {
     vec4 borderColor = Setting_Keyboard_BorderColor;
     if (fillDir == 0) borderColor.w *= Math::Abs(value) > 0.1f ? 1.0f : Setting_Keyboard_InactiveAlpha;
@@ -3136,16 +3215,16 @@ void SetCurrentGhostValues() {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null) return;
     trace('Setting current ghost values (if non null)');
-    auto mgr = GhostClipsMgr::Get(GetApp());
+    auto mgr = Get(GetApp());
     if (mgr is null) return;
-    auto maxTime = GhostClipsMgr::GetMaxGhostDuration(mgr);
+    auto maxTime = GetMaxGhostDuration(mgr);
     lastSpectatedGhostRaceTime = maxTime;
     lastLoadedGhostRaceTime = maxTime;
-    lastSetStartTime = GhostClipsMgr::GetCurrentGhostTime(mgr);
+    lastSetStartTime = GetCurrentGhostTime(mgr);
     trace('Set current ghost values: ' + lastSetStartTime + ' / ' + lastSpectatedGhostRaceTime);
     if (IsSpectatingGhost()) {
         lastSpectatedGhostInstanceId = GetCurrentlySpecdGhostInstanceId(ps);
-        auto g = GhostClipsMgr::GetGhostFromInstanceId(mgr, lastSpectatedGhostInstanceId.Value);
+        auto g = GetGhostFromInstanceId(mgr, lastSpectatedGhostInstanceId.Value);
         if (g !is null) lastSpectatedGhostRaceTime = g.GhostModel.RaceTime;
     }
 }
@@ -3211,6 +3290,19 @@ void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
         startnew(SetGhostStartTimeNextFrameAfterUnlock);
     }
 }
+void UnpauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime, float totalTime) {
+    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
+    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
+}
+void UnpauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
+    auto tmp = GetMainClipPlayer(mgr);
+    if (tmp is null) @tmp = GetPBClipPlayer(mgr);
+    if (tmp is null) return;
+    auto totalTime = Dev::GetOffsetFloat(tmp, O_GHOSTCLIPPLAYER_TOTAL_TIME);
+    if (totalTime < 0.0) totalTime = lastClipLength;
+    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
+    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
+}
 void Update_ML_SetGhostLoaded(const string&in wsid) {
     if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
     ghostWsidsLoaded[wsid] = true;
@@ -3227,7 +3319,7 @@ void Update_ML_SetGhostUnloaded(const string&in wsid) {
 }
 void Update_ML_SyncAll() {
     ghostWsidsLoaded.DeleteAll();
-    auto mgr = GhostClipsMgr::Get(GetApp());
+    auto mgr = Get(GetApp());
     if (mgr is null) return;
     for (uint i = 0; i < mgr.Ghosts.Length; i++) {
         auto g = mgr.Ghosts[i].GhostModel;
@@ -3382,8 +3474,8 @@ bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
         auto uiAll = cast<CGamePlaygroundUIConfig>(nod);
         if (uiAll !is null) uiAll.SpectatorForceCameraType = lastSetForcedCamera;
     }
-    auto mgr = GhostClipsMgr::Get(GetApp());
-    auto ghost = mgr is null ? null : GhostClipsMgr::GetGhostFromInstanceId(mgr, ghostInstId.Value);
+    auto mgr = Get(GetApp());
+    auto ghost = mgr is null ? null : GetGhostFromInstanceId(mgr, ghostInstId.Value);
     if (ghost !is null) log_trace('SetForcedTarget_Ghost: ' + (ghost is null ? "null" : string(ghost.GhostModel.GhostNickname)) + " / InstanceId: " + Text::Format("#%08x", lastSpectatedGhostInstanceId.Value) + " / RaceTime: " + lastSpectatedGhostRaceTime);
     else log_info("SetForcedTarget_Ghost called for a ghost that does not exist; inst id: " + Text::Format("#%08x", ghostInstId.Value));
     g_AllowNextForceGhostDespiteNowBlock = false;
@@ -3424,7 +3516,7 @@ namespace Cache {
         auto args = cast<string[]>(r);
         string name = args[0];
         uint time = Text::ParseUInt(args[1]);
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (mgr is null) return;
         for (uint i = 0; i < mgr.Ghosts.Length; i++) {
             auto g = mgr.Ghosts[i].GhostModel;
@@ -3696,9 +3788,9 @@ namespace CameraPolish {
             warn_every_60_s("Very low pointer value: " + Text::FormatPointer(rdx));
             return;
         }
-        auto mgr = GhostClipsMgr::Get(GetApp());
+        auto mgr = Get(GetApp());
         if (pg is null || mgr is null) return;
-        auto entId = Ghosts_PP::GetGhostVisEntityId(GhostClipsMgr::GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg)));
+        auto entId = Ghosts_PP::GetGhostVisEntityId(GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg)));
         if (entId == 0x0FF00000) {
             if (Math::Abs(lastLoc.tx * lastLoc.ty * lastLoc.tz) > 0.0001) {
                 Dev::Write(rdx, lastLoc);
@@ -3836,114 +3928,20 @@ namespace EngineSounds {
         SetEngineSoundVolumeDB(0.0);
     }
 }
-namespace GhostClipsMgr {
-    const uint16 GhostsOffset                = GetOffset("NGameGhostClips_SMgr", "Ghosts");
-    const uint16 GhostInstIdsOffset          = GhostsOffset + 0x10;
-    const uint16 O_GhostClipsMgr_ClipPlayer1 = 0x30;
-    const uint16 O_GhostClipsMgr_ClipPlayer2 = O_GhostClipsMgr_ClipPlayer1 + 0x20;
-    vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 1.0) {
-        auto mainClip = GetMainClipPlayer(mgr);
-        auto player = mainClip !is null ? mainClip : GetPBClipPlayer(mgr);
-        if (player is null) return vec2();
-        auto d = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_FRAME_DELTA) * playbackSpeed;
-        auto t = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME) + d;
-        Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
-        return vec2(t, d);
-    }
-    NGameGhostClips_SMgr@ Get(CGameCtnApp@ app) {
-        if (app.GameScene is null) return null;
-        if (GhostClipsMgrOffset == 0) {
-            auto wantedTypeId = Reflection::GetType("NGameGhostClips_SMgr").ID;
-            if (GetApp().GameScene is null) return null;
-            auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
-            auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
-            if (mgrs is null) return null;
-            auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
-            for (uint i = 0; i < mgrCount; i++)
-                if (Dev::GetOffsetUint32(mgrs, i * 0x18) == wantedTypeId) {
-                    GhostClipsMgrOffset = Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10) * 0x8 + 0x10;
-                    break;
-                }
-            if (GhostClipsMgrOffset == 0) return null;
-        }
-        return Dev::ForceCast<NGameGhostClips_SMgr@>(Dev::GetOffsetNod(app.GameScene, GhostClipsMgrOffset)).Get();
-    }
-    uint GetCurrentGhostTime(NGameGhostClips_SMgr@ mgr) {
-        if (mgr.Ghosts.Length == 0) return uint(-1);
-        auto clipPlayer = GetMainClipPlayer(mgr);
-        if (clipPlayer is null) @clipPlayer = GetPBClipPlayer(mgr);
-        if (clipPlayer is null) {
-            warn("no loaded ghosts");
-            return uint(-1);
-        }
-        return Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
-    }
-    uint GetMaxGhostDuration(CGameCtnApp@ app) {
-        return GetMaxGhostDuration(GhostClipsMgr::Get(app));
-    }
-    uint GetMaxGhostDuration(NGameGhostClips_SMgr@ mgr) {
-        uint maxTime = 0;
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) maxTime = Math::Max(mgr.Ghosts[i].GhostModel.RaceTime, maxTime);
-        return maxTime;
-    }
-    uint GetInstanceIdAtIx(NGameGhostClips_SMgr@ mgr, uint ix) {
-        if (mgr is null) return uint(-1);
-        auto bufOffset = GhostInstIdsOffset;
-        auto bufPtr = Dev::GetOffsetUint64(mgr, bufOffset);
-        auto bufLen = Dev::GetOffsetUint32(mgr, bufOffset + 0xC);
-        auto bufCapacity = Dev::GetOffsetUint32(mgr, bufOffset + 0x10);
-        if (bufLen == 0 || bufCapacity == 0 || bufLen <= ix || bufPtr == 0 || bufPtr % 8 != 0) return uint(-1);
-        auto slot = Dev::ReadUInt32(bufPtr + (bufCapacity * 4) + ix * 4);
-        return (Dev::ReadUInt32(bufPtr + slot * 4) & 0xFF000000) + slot;
-    }
-    NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(NGameGhostClips_SMgr@ mgr, uint instanceId) {
-        auto lsb = instanceId & 0x000FFFFF;
-        auto bufCapacity = Dev::GetOffsetUint32(mgr, GhostInstIdsOffset + 0x10);
-        if (lsb > bufCapacity) {
-            warn('unexpectedly high ghost instance ID: ' + Text::Format("0x%08x", lsb));
-            return null;
-        }
-        for (uint i = 0; i < bufCapacity; i++) if (GetInstanceIdAtIx(mgr, i) == instanceId) return mgr.Ghosts[i];
-        return null;
-    }
-    CGameCtnMediaClipPlayer@ GetMainClipPlayer(NGameGhostClips_SMgr@ mgr) {
-        return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, O_GhostClipsMgr_ClipPlayer1));
-    }
-    CGameCtnMediaClipPlayer@ GetPBClipPlayer(NGameGhostClips_SMgr@ mgr) {
-        return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, O_GhostClipsMgr_ClipPlayer2));
-    }
-    void PauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
-        SetGhostClipPlayerPaused(GetMainClipPlayer(mgr), currTime);
-        SetGhostClipPlayerPaused(GetPBClipPlayer(mgr), currTime);
-    }
-    void UnpauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime, float totalTime) {
-        SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
-        SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
-    }
-    void UnpauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
-        auto tmp = GetMainClipPlayer(mgr);
-        if (tmp is null) @tmp = GetPBClipPlayer(mgr);
-        if (tmp is null) return;
-        auto totalTime = Dev::GetOffsetFloat(tmp, O_GHOSTCLIPPLAYER_TOTAL_TIME);
-        if (totalTime < 0.0) totalTime = lastClipLength;
-        SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
-        SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
-    }
-}
 namespace Ghosts_PP {
     void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, uint startTime) {
         ::Call_Ghosts_SetStartTime(ps, startTime);
     }
     array<CGameCtnGhost@>@ GetCurrentGhosts(CGameCtnApp@ app) {
-        auto mgr = GhostClipsMgr::Get(app);
+        auto mgr = Get(app);
         if (mgr is null) return null;
         array<CGameCtnGhost@> ghosts;
         for (uint i = 0; i < mgr.Ghosts.Length; i++) ghosts.InsertLast(mgr.Ghosts[i].GhostModel);
         return ghosts;
     }
     NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(CGameCtnApp@ app, uint instanceId) {
-        auto mgr = GhostClipsMgr::Get(app);
-        return mgr is null ? null : GhostClipsMgr::GetGhostFromInstanceId(mgr, instanceId);
+        auto mgr = Get(app);
+        return mgr is null ? null : ::GetGhostFromInstanceId(mgr, instanceId);
     }
     CheckpointIxTime@[]@ GetGhostCheckpoints(CGameCtnGhost@ ghost) {
         CheckpointIxTime@[] ret;
@@ -3983,12 +3981,12 @@ namespace Ghosts_PP {
     }
     int GetLaunchedCpGhostInstanceId(NGameGhostClips_SMgr@ mgr) {
         auto ix = GetLaunchedCpGhostIx(mgr);
-        if (ix > -1) return int(GhostClipsMgr::GetInstanceIdAtIx(mgr, ix));
+        if (ix > -1) return int(GetInstanceIdAtIx(mgr, ix));
         return -1;
     }
     int GetLaunchedCpGhostIx(NGameGhostClips_SMgr@ mgr) {
         if (mgr is null) return -1;
-        auto pbClip = GhostClipsMgr::GetPBClipPlayer(mgr);
+        auto pbClip = GetPBClipPlayer(mgr);
         if (pbClip !is null && pbClip.Clip !is null && pbClip.Clip.Tracks.Length > 0) for (uint i = 0; i < mgr.Ghosts.Length; i++) if (mgr.Ghosts[i].Clip.Tracks[0] is pbClip.Clip.Tracks[0]) return int(i);
         return -1;
     }
