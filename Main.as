@@ -526,8 +526,8 @@ class DebugLaunchedPbGhostTab : Tab {
 }
 class DGameCtnGhost : RawBufferElem {
     DGameCtnGhost(RawBufferElem@ el) {
-        if (el.ElSize != 0x330) throw("invalid size for DGameCtnGhost");
-        super(el.Ptr, el.ElSize);
+        if (el.size != 0x330) throw("invalid size for DGameCtnGhost");
+        super(el.ptr, el.size);
     }
     DGameCtnGhost(uint64 ptr) {
         super(ptr, 0x330);
@@ -536,13 +536,13 @@ class DGameCtnGhost : RawBufferElem {
         if (nod is null) throw("not a CGameCtnGhost");
         super(Dev::ForceCast<uint64>(nod).Get(), 0x330);
     }
-    DGameCtnGhost_CPs@ get_Checkpoints() { return DGameCtnGhost_CPs(this.GetBuffer(O_CTN_GHOST_CHECKPOINTS_BUF, 0x8, false)); }
-    DGameCtnGhost_PlayerInputs@ get_Inputs() { return DGameCtnGhost_PlayerInputs(this.GetBuffer(O_CTN_GHOST_PLAYER_INPUTS_BUF, 0x18, false)); }
+    DGameCtnGhost_CPs@ get_Checkpoints() { return DGameCtnGhost_CPs(this.GetBuffer(O_CTN_GHOST_CHECKPOINTS_BUF, 0x8)); }
+    DGameCtnGhost_PlayerInputs@ get_Inputs() { return DGameCtnGhost_PlayerInputs(this.GetBuffer(O_CTN_GHOST_PLAYER_INPUTS_BUF, 0x18)); }
 }
 class DGameCtnGhost_CP : RawBufferElem {
     DGameCtnGhost_CP(RawBufferElem@ el) {
-        if (el.ElSize != 0x8) throw("invalid size for DGameCtnGhost_CP");
-        super(el.Ptr, el.ElSize);
+        if (el.size != 0x8) throw("invalid size for DGameCtnGhost_CP");
+        super(el.ptr, el.size);
     }
     DGameCtnGhost_CP(uint64 ptr) {
         super(ptr, 0x8);
@@ -552,7 +552,7 @@ class DGameCtnGhost_CP : RawBufferElem {
 }
 class DGameCtnGhost_CPs : RawBuffer {
     DGameCtnGhost_CPs(RawBuffer@ buf) {
-        super(buf.Ptr, buf.ElSize, buf.StructBehindPtr);
+        super(buf.ptr, buf.size, buf.structBehindPtr);
     }
     DGameCtnGhost_CP@ GetCP(uint i) {
         return DGameCtnGhost_CP(this[i]);
@@ -560,8 +560,8 @@ class DGameCtnGhost_CPs : RawBuffer {
 }
 class DGameCtnGhost_InputData_Byte : RawBufferElem {
     DGameCtnGhost_InputData_Byte(RawBufferElem@ el) {
-        if (el.ElSize != 0x1) throw("invalid size for DGameCtnGhost_InputData_Byte");
-        super(el.Ptr, el.ElSize);
+        if (el.size != 0x1) throw("invalid size for DGameCtnGhost_InputData_Byte");
+        super(el.ptr, el.size);
     }
     DGameCtnGhost_InputData_Byte(uint64 ptr) {
         super(ptr, 0x1);
@@ -570,7 +570,7 @@ class DGameCtnGhost_InputData_Byte : RawBufferElem {
 }
 class DGameCtnGhost_InputData_Bytes : RawBuffer {
     DGameCtnGhost_InputData_Bytes(RawBuffer@ buf) {
-        super(buf.Ptr, buf.ElSize, buf.StructBehindPtr);
+        super(buf.ptr, buf.size, buf.structBehindPtr);
     }
     DGameCtnGhost_InputData_Byte@ GetByte(uint i) {
         return DGameCtnGhost_InputData_Byte(this[i]);
@@ -578,8 +578,8 @@ class DGameCtnGhost_InputData_Bytes : RawBuffer {
 }
 class DGameCtnGhost_PlayerInput : RawBufferElem {
     DGameCtnGhost_PlayerInput(RawBufferElem@ el) {
-        if (el.ElSize != 0x18) throw("invalid size for DGameCtnGhost_PlayerInput");
-        super(el.Ptr, el.ElSize);
+        if (el.size != 0x18) throw("invalid size for DGameCtnGhost_PlayerInput");
+        super(el.ptr, el.size);
     }
     DGameCtnGhost_PlayerInput(uint64 ptr) {
         super(ptr, 0x18);
@@ -596,7 +596,7 @@ class DGameCtnGhost_PlayerInput : RawBufferElem {
 }
 class DGameCtnGhost_PlayerInputs : RawBuffer {
     DGameCtnGhost_PlayerInputs(RawBuffer@ buf) {
-        super(buf.Ptr, buf.ElSize, buf.StructBehindPtr);
+        super(buf.ptr, buf.size, buf.structBehindPtr);
     }
     DGameCtnGhost_PlayerInput@ GetPlayerInput(uint i) {
         return DGameCtnGhost_PlayerInput(this[i]);
@@ -604,15 +604,15 @@ class DGameCtnGhost_PlayerInputs : RawBuffer {
 }
 class DGameCtnGhost_PlayerInputData : RawBufferElem {
     DGameCtnGhost_PlayerInputData(RawBufferElem@ el) {
-        if (el.ElSize != 0x30) throw("invalid size for DGameCtnGhost_PlayerInputData");
-        super(el.Ptr, el.ElSize);
+        if (el.size != 0x30) throw("invalid size for DGameCtnGhost_PlayerInputData");
+        super(el.ptr, el.size);
     }
     DGameCtnGhost_PlayerInputData(uint64 ptr) {
         super(ptr, 0x30);
     }
     uint64 get_BytesPtr() { return (this.GetUint64(0x18)); }
     uint get_BytesLen() { return (this.GetUint32(0x20)); }
-    DGameCtnGhost_InputData_Bytes@ get_Bytes() { return DGameCtnGhost_InputData_Bytes(this.GetBuffer(0x18, 0x1, false)); }
+    DGameCtnGhost_InputData_Bytes@ get_Bytes() { return DGameCtnGhost_InputData_Bytes(this.GetBuffer(0x18, 0x1)); }
 }
 class FavoritesTab : PlayersTab {
     FavoritesTab() {
@@ -629,9 +629,6 @@ class FavoritesTab : PlayersTab {
         sleep(100);
         while (!Cache::IsInitialized) yield();
         UpdatePlayerFilter();
-    }
-    array<Json::Value@>@ get_DefaultList() override property {
-        return filteredPlayers;
     }
     void UpdatePlayerFilter() override {
         filteredPlayers.RemoveRange(0, filteredPlayers.Length);
@@ -1524,23 +1521,8 @@ class LoadGhostsTab : Tab {
         UI::EndTabBar();
     }
 }
-class ManagerDesc {
-    string name;
-    uint32 typeId;
-    uint64 ptr;
-    uint32 index;
-    ManagerDesc(const string&in name, uint32 typeId, uint64 ptr, uint32 index) {
-        this.name = name;
-        this.typeId = typeId;
-        this.ptr = ptr;
-        this.index = index;
-    }
-    uint16 get_Offset() {
-        return index * 0x8 + 0x10;
-    }
-}
 class MedalsTab : Tab {
-    int[] medals = {-1, -1, -1, -1, -1};
+    int[] medals = array<int>(5, -1);
     MedalsTab() {
         super("Medals");
         startnew(CoroutineFunc(this.PopulateMedalTimes));
@@ -1553,21 +1535,11 @@ class MedalsTab : Tab {
         UI::BeginDisabled(isLoadingGhosts);
         UI::SetNextItemWidth(100.);
         nbGhosts = Math::Clamp(UI::InputInt("Number of ghosts", nbGhosts), 1, 2);
-        if (medals[4] > 0 && UI::Button(Time::Format(medals[4]) + " / Champion Medal Ghosts")) {
-            LoadGhostsNear(medals[4], nbGhosts);
-        }
-        if (UI::Button(Time::Format(medals[3]) + " / AT Medal Ghosts")) {
-            LoadGhostsNear(medals[3], nbGhosts);
-        }
-        if (UI::Button(Time::Format(medals[2]) + " / Gold Medal Ghosts")) {
-            LoadGhostsNear(medals[2], nbGhosts);
-        }
-        if (UI::Button(Time::Format(medals[1]) + " / Silver Medal Ghosts")) {
-            LoadGhostsNear(medals[1], nbGhosts);
-        }
-        if (UI::Button(Time::Format(medals[0]) + " / Bronze Medal Ghosts")) {
-            LoadGhostsNear(medals[0], nbGhosts);
-        }
+        if (medals[4] > 0 && UI::Button(Time::Format(medals[4]) + " / Champion Medal Ghosts")) LoadGhostsNear(medals[4], nbGhosts);
+        if (UI::Button(Time::Format(medals[3]) + " / AT Medal Ghosts")) LoadGhostsNear(medals[3], nbGhosts);
+        if (UI::Button(Time::Format(medals[2]) + " / Gold Medal Ghosts")) LoadGhostsNear(medals[2], nbGhosts);
+        if (UI::Button(Time::Format(medals[1]) + " / Silver Medal Ghosts")) LoadGhostsNear(medals[1], nbGhosts);
+        if (UI::Button(Time::Format(medals[0]) + " / Bronze Medal Ghosts")) LoadGhostsNear(medals[0], nbGhosts);
         UI::EndDisabled();
         UI::Unindent();
     }
@@ -1599,19 +1571,16 @@ class MedalsTab : Tab {
     }
 }
 class MemPatcher {
-    string patternDisplay;
-    protected string[]@ patterns;
-    protected string[]@ newBytes;
-    protected string[] origBytes;
-    protected string[]@ expected;
-    protected uint16[]@ offsets;
-    protected bool applied;
-    uint64 ptr;
+    bool      applied;
+    string[]@ expected;
+    string[]@ newBytes;
+    uint16[]@ offsets;
+    string[]  origBytes;
+    string    patternDisplay;
+    string[]@ patterns;
+    uint64    ptr;
     MemPatcher(const string&in pattern, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
-        Setup({pattern}, offsets, newBytes, expected);
-    }
-    MemPatcher(string[]@ patterns, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
-        Setup(patterns, offsets, newBytes, expected);
+        Setup({ pattern }, offsets, newBytes, expected);
     }
     protected void Setup(string[]@ patterns, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
         @this.patterns = patterns;
@@ -1620,43 +1589,27 @@ class MemPatcher {
         @this.offsets = offsets;
         @this.expected = expected;
         this.origBytes.Resize(newBytes.Length);
-        FindPatternSetPtr();
-        applied = false;
-        if (ptr == 0) {
-            NotifyError("MemPatcher: Pattern(s) not found: " + Json::Write(patterns.ToJson()));
-        }
-    }
-    ~MemPatcher() {
-        Unapply();
-    }
-    protected void FindPatternSetPtr() {
         origBytes.Resize(newBytes.Length);
         for (uint i = 0; i < patterns.Length; i++) {
             ptr = Dev::FindPattern(patterns[i]);
             if (ptr != 0) {
                 trace('Found: ' + patterns[i] + ' at ' + Text::FormatPointer(ptr));
-                for (uint j = 0; j < newBytes.Length; j++) {
-                    origBytes[j] = Dev::Read(ptr + offsets[j], (newBytes[j].Trim().Length + 1) / 3);
-                }
+                for (uint j = 0; j < newBytes.Length; j++) origBytes[j] = Dev::Read(ptr + offsets[j], (newBytes[j].Trim().Length + 1) / 3);
                 break;
             }
         }
+        applied = false;
+        if (ptr == 0) NotifyError("MemPatcher: Pattern(s) not found: " + Json::Write(patterns.ToJson()));
     }
-    bool get_IsApplied() {
-        return applied;
-    }
-    void set_IsApplied(bool value) {
-        if (value) Apply();
-        else Unapply();
+    ~MemPatcher() {
+        Unapply();
     }
     void Apply() {
         if (applied || ptr == 0) return;
         applied = true;
         for (uint i = 0; i < newBytes.Length; i++) {
             if (expected.Length > i && expected[i] != "") {
-                if (newBytes[i].Length == 0) {
-                    throw("empty newBytes passed");
-                }
+                if (newBytes[i].Length == 0) throw("empty newBytes passed");
                 string orig = Dev::Read(ptr + offsets[i], (newBytes[i].Trim().Length + 1) / 3);
                 if (orig != expected[i]) {
                     NotifyError("MemPatcher: Expected " + expected[i] + " at " + offsets[i] + " but found " + orig);
@@ -1664,18 +1617,14 @@ class MemPatcher {
                 }
             }
             auto expectedOrig = Dev::Patch(ptr + offsets[i], newBytes[i]);
-            if (i >= origBytes.Length || origBytes[i] != expectedOrig) {
-                warn("MemPatcher: Patching failed at +0x" + Text::Format("%04x", offsets[i]) + " with " + newBytes[i] + " (was " + expectedOrig + ", expected " + (origBytes.Length > i ? origBytes[i] : "UNKNOWN") + ")");
-            }
+            if (i >= origBytes.Length || origBytes[i] != expectedOrig) warn("MemPatcher: Patching failed at +0x" + Text::Format("%04x", offsets[i]) + " with " + newBytes[i] + " (was " + expectedOrig + ", expected " + (origBytes.Length > i ? origBytes[i] : "UNKNOWN") + ")");
             log_trace('Patched: ' + patternDisplay + ' at +0x' + Text::Format("%04x", offsets[i]) + ' with ' + newBytes[i] + ' (was ' + origBytes[i] + ')');
         }
     }
     void Unapply() {
         if (!applied || ptr == 0) return;
         applied = false;
-        for (uint i = 0; i < newBytes.Length; i++) {
-            Dev::Patch(ptr + offsets[i], origBytes[i]);
-        }
+        for (uint i = 0; i < newBytes.Length; i++) Dev::Patch(ptr + offsets[i], origBytes[i]);
     }
 }
 class NearTime : Tab {
@@ -1700,15 +1649,29 @@ class PBTab : Tab {
     }
 }
 class PlayersTab : Tab {
+    Json::Value@[] filteredPlayers;
+    string[]       loading;
+    bool           loadingWsid = false;
+    string         m_PlayerFilter;
     PlayersTab() {
         super("Players");
     }
-    string m_PlayerFilter = "";
-    string[] loading;
-    Json::Value@[]@ get_DefaultList() {
-        return Cache::LoginsArr;
+    void AddWSID(const string&in wsid) {
+        string login;
+        try {
+            login = NadeoServices::AccountIdToLogin(wsid);
+        } catch {
+            NotifyError("Invalid WSID: " + wsid);
+            return;
+        }
+        loadingWsid = true;
+        auto name = NadeoServices::GetDisplayNameAsync(wsid);
+        Cache::AddLogin(wsid, login, name);
+        NotifySuccess("Added player to player cache: " + name);
+        loadingWsid = false;
+        m_PlayerFilter = name;
+        startnew(CoroutineFunc(UpdatePlayerFilter));
     }
-    bool loadingWsid = false;
     void DrawInner() override {
         bool changed;
         UI::BeginDisabled(loadingWsid);
@@ -1716,9 +1679,7 @@ class PlayersTab : Tab {
         m_PlayerFilter = UI::InputText("Filter", m_PlayerFilter, changed);
         if (m_PlayerFilter.Length == 36 && IsWSID(m_PlayerFilter)) {
             UI::SameLine();
-            if (UI::Button(Icons::Plus+"##add-wsid")) {
-                startnew(CoroutineFuncUserdataString(this.AddWSID), m_PlayerFilter);
-            }
+            if (UI::Button(Icons::Plus + "##add-wsid")) startnew(CoroutineFuncUserdataString(this.AddWSID), m_PlayerFilter);
         }
         UI::EndDisabled();
         UI::SameLine();
@@ -1726,18 +1687,16 @@ class PlayersTab : Tab {
             m_PlayerFilter = "";
             changed = true;
         }
-        if (changed) {
-            startnew(CoroutineFunc(UpdatePlayerFilter));
-        }
+        if (changed) startnew(CoroutineFunc(UpdatePlayerFilter));
         UI::Separator();
-        auto players = (m_PlayerFilter.Length > 0) ? filteredPlayers : DefaultList;
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3, .3, .3, .3));
+        auto players = (m_PlayerFilter.Length > 0) ? filteredPlayers : Cache::LoginsArr;
+        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3));
         if (UI::BeginTable("players", 3, TABLE_FLAGS)) {
             UI::TableSetupColumn("Fav Player", UI::TableColumnFlags::WidthFixed, 40.);
             UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
             UI::TableSetupColumn("Find Ghost", UI::TableColumnFlags::WidthFixed, 100.);
             UI::ListClipper clip(players.Length);
-            while (clip.Step()) {
+            while (clip.Step())
                 for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
                     if (i >= int(players.Length)) break;
                     auto j = players[i];
@@ -1762,40 +1721,16 @@ class PlayersTab : Tab {
                     UI::Text((i + 1) + ". " + namesStr);
                     UI::TableNextColumn();
                     UI::BeginDisabled(loading.Find(login) >= 0);
-                    if (UI::Button("Find Ghost##" + i)) {
-                        OnClickFindGhost(j);
-                    }
+                    if (UI::Button("Find Ghost##" + i)) OnClickFindGhost(j);
                     UI::EndDisabled();
                     UI::PopID();
                 }
-            }
             UI::EndTable();
         }
         UI::PopStyleColor(1);
     }
-    void AddWSID(const string&in wsid) {
-        string login;
-        try {
-            login = NadeoServices::AccountIdToLogin(wsid);
-        } catch {
-            NotifyError("Invalid WSID: " + wsid);
-            return;
-        }
-        loadingWsid = true;
-        auto name = NadeoServices::GetDisplayNameAsync(wsid);
-        Cache::AddLogin(wsid, login, name);
-        NotifySuccess("Added player to player cache: " + name);
-        loadingWsid = false;
-        m_PlayerFilter = name;
-        startnew(CoroutineFunc(UpdatePlayerFilter));
-    }
-    void OnClickFindGhost(Json::Value@ j) {
-        loading.InsertLast(string(j['key']));
-        startnew(CoroutineFuncUserdata(this.FindAndLoadGhost), j);
-    }
     void FindAndLoadGhost(ref@ r) {
         auto j = cast <Json::Value>(r);
-        string login = j['key'];
         trace(Json::Write(j));
         string wsid = j['wsid'];
         auto names = j['names'].GetKeys();
@@ -1803,27 +1738,37 @@ class PlayersTab : Tab {
         Core::LoadGhostOfPlayer(wsid, s_currMap, Text::Join(names, ", "));
         Update_ML_SetGhostLoaded(wsid);
     }
-    Json::Value@[] filteredPlayers;
-    void UpdatePlayerFilter() {
-        filteredPlayers.RemoveRange(0, filteredPlayers.Length);
-        Cache::GetPlayersFromNameFilter(m_PlayerFilter, filteredPlayers);
+    void OnClickFindGhost(Json::Value@ j) {
+        loading.InsertLast(string(j['key']));
+        startnew(CoroutineFuncUserdata(this.FindAndLoadGhost), j);
     }
     void OnMapChange() override {
-        loading.RemoveRange(0, loading.Length);
+        loading = {};
     }
-    void OnPlayerAdded() {
-        UpdatePlayerFilter();
+    void UpdatePlayerFilter() {
+        filteredPlayers = {};
+        Cache::GetPlayersFromNameFilter(m_PlayerFilter, filteredPlayers);
     }
 }
 class RawBuffer {
-    protected uint64 ptr;
-    protected uint size;
-    protected bool structBehindPtr = false;
-    RawBuffer(CMwNod@ nod, uint16 offset, uint structSize = 0x8, bool structBehindPointer = false) {
-        _Setup(Dev::ForceCast<uint64>(nod).Get() + offset, structSize, structBehindPointer);
+    uint64 ptr;
+    uint   size;
+    bool   structBehindPtr = false;
+    uint get_Length() {
+        return Dev::ReadUInt32(ptr + 0x8);
     }
     RawBuffer(uint64 bufPtr, uint structSize = 0x8, bool structBehindPointer = false) {
         _Setup(bufPtr, structSize, structBehindPointer);
+    }
+    RawBufferElem@ opIndex(uint i) {
+        if (i >= Length) throw("RawBufferElem out of range!");
+        uint64 ptr2 = Dev::ReadUInt64(ptr);
+        uint elStartOffset = i * size;
+        if (structBehindPtr) {
+            ptr2 = Dev::ReadUInt64(ptr2 + i * 0x8);
+            elStartOffset = 0;
+        }
+        return RawBufferElem(ptr2 + elStartOffset, size);
     }
     private void _Setup(uint64 bufPtr, uint structSize, bool structBehindPtr) {
         if (bufPtr > 0x40000000000 || bufPtr % 8 != 0 || bufPtr == 0) throw("Bad buffer pointer: " + Text::FormatPointer(bufPtr));
@@ -1831,69 +1776,47 @@ class RawBuffer {
         size = structSize;
         this.structBehindPtr = structBehindPtr;
     }
-    uint64 get_Ptr() { return ptr; }
-    uint64 get_ElSize() { return size; }
-    bool get_StructBehindPtr() { return structBehindPtr; }
-    uint get_Length() {
-        return Dev::ReadUInt32(ptr + 0x8);
-    }
-    uint get_Reserved() {
-        return Dev::ReadUInt32(ptr + 0xC);
-    }
-    RawBufferElem@ opIndex(uint i) {
-        if (i >= Length) throw("RawBufferElem out of range!");
-        uint64 ptr2 = Dev::ReadUInt64(ptr);
-        uint elStartOffset = i * size;
-        if (structBehindPtr) {
-            ptr2 = ptr2 + i * 0x8;
-            ptr2 = Dev::ReadUInt64(ptr2);
-            elStartOffset = 0;
-        }
-        return RawBufferElem(ptr2 + elStartOffset, size);
-    }
 }
 class RawBufferElem {
-    protected uint64 ptr;
-    protected uint size;
+    uint64 ptr;
+    uint   size;
     RawBufferElem(uint64 ptr, uint size) {
         this.ptr = ptr;
         this.size = size;
-    }
-    uint64 get_Ptr() { return ptr; }
-    uint64 get_ElSize() { return size; }
-    void CheckOffset(uint o, uint len) {
-        if (o + len > size) throw("index out of range: " + o + " + " + len);
     }
     uint64 opIndex(uint i) {
         uint o = i * 0x8;
         CheckOffset(o, 8);
         return ptr + o;
     }
-    RawBuffer@ GetBuffer(uint o, uint size, bool behindPointer = false) {
+    void CheckOffset(uint o, uint len) {
+        if (o + len > size) throw("index out of range: " + o + " + " + len);
+    }
+    RawBuffer@ GetBuffer(uint o, uint size) {
         CheckOffset(o, 16);
-        return RawBuffer(ptr + o, size, behindPointer);
-    }
-    uint64 GetUint64(uint o) {
-        CheckOffset(o, 8);
-        return Dev::ReadUInt64(ptr + o);
-    }
-    uint32 GetUint32(uint o) {
-        CheckOffset(o, 4);
-        return Dev::ReadUInt32(ptr + o);
-    }
-    void SetUint32(uint o, uint value) {
-        CheckOffset(o, 4);
-        Dev::Write(ptr + o, value);
-    }
-    uint8 GetUint8(uint o) {
-        CheckOffset(o, 1);
-        return Dev::ReadUInt8(ptr + o);
+        return RawBuffer(ptr + o, size, false);
     }
     int32 GetInt32(uint o) {
         CheckOffset(o, 4);
         return Dev::ReadInt32(ptr + o);
     }
+    uint8 GetUint8(uint o) {
+        CheckOffset(o, 1);
+        return Dev::ReadUInt8(ptr + o);
+    }
+    uint32 GetUint32(uint o) {
+        CheckOffset(o, 4);
+        return Dev::ReadUInt32(ptr + o);
+    }
+    uint64 GetUint64(uint o) {
+        CheckOffset(o, 8);
+        return Dev::ReadUInt64(ptr + o);
+    }
     void SetInt32(uint o, int value) {
+        CheckOffset(o, 4);
+        Dev::Write(ptr + o, value);
+    }
+    void SetUint32(uint o, uint value) {
         CheckOffset(o, 4);
         Dev::Write(ptr + o, value);
     }
@@ -1920,28 +1843,26 @@ class ResetHook : MLHook::HookMLEventsByType {
         super("RaceMenuEvent_NextMap");
     }
     void OnEvent(MLHook::PendingEvent@ event) override {
-        if (scrubberMgr !is null) {
-            scrubberMgr.ResetAll();
-        }
+        if (scrubberMgr !is null) scrubberMgr.ResetAll();
     }
 }
 class SavedTab : Tab {
+    bool           cacheLoaded      = false;
+    bool           cacheLoadStarted = false;
+    Json::Value@[] ghostsForMap;
+    string[]       loading;
     SavedTab() {
         super("Saved");
     }
-    bool cacheLoaded = false;
-    bool cacheLoadStarted = false;
-    Json::Value@[] ghostsForMap;
     void CheckLocalCache() {
         if (cacheLoadStarted) return;
         cacheLoadStarted = true;
         startnew(CoroutineFunc(this.LoadCache));
     }
-    void LoadCache() {
-        Cache::GetGhostsForMap(s_currMap, ghostsForMap);
-        if (ghostsForMap.Length > 1)
-            ghostsForMap.Sort(SortGhosts);
-        cacheLoaded = true;
+    void ClearLocalCache() {
+        cacheLoaded = false;
+        cacheLoadStarted = false;
+        ghostsForMap.RemoveRange(0, ghostsForMap.Length);
     }
     void DrawInner() override {
         CheckLocalCache();
@@ -1977,9 +1898,7 @@ class SavedTab : Tab {
                     UI::Text(date);
                     UI::TableNextColumn();
                     UI::BeginDisabled(loading.Find(key) >= 0);
-                    if (UI::Button("Load##"+i)) {
-                        startnew(CoroutineFuncUserdata(this.LoadGhost), j);
-                    }
+                    if (UI::Button("Load##"+i)) startnew(CoroutineFuncUserdata(this.LoadGhost), j);
                     UI::EndDisabled();
                     UI::PopID();
                 }
@@ -1988,7 +1907,11 @@ class SavedTab : Tab {
         }
         UI::PopStyleColor();
     }
-    string[] loading;
+    void LoadCache() {
+        Cache::GetGhostsForMap(s_currMap, ghostsForMap);
+        if (ghostsForMap.Length > 1) ghostsForMap.Sort(SortGhosts);
+        cacheLoaded = true;
+    }
     void LoadGhost(ref@ r) {
         auto j = cast<Json::Value>(r);
         string key = j['key'];
@@ -1999,29 +1922,23 @@ class SavedTab : Tab {
         if (IsGhostLoaded(j)) {
             NotifyWarning("Ghost already loaded: " + name + " / " + time);
             sleep(1000);
-        } else {
-            Cache::LoadGhost(key);
-        }
+        } else Cache::LoadGhost(key);
         auto ix = loading.Find(key);
         if (ix >= 0) loading.RemoveAt(ix);
     }
     void OnMapChange() override {
         ClearLocalCache();
     }
-    void OnNewGhostSaved() {
-        ClearLocalCache();
-    }
-    void ClearLocalCache() {
-        cacheLoaded = false;
-        cacheLoadStarted = false;
-        ghostsForMap.RemoveRange(0, ghostsForMap.Length);
-    }
 }
 class SaveGhostsTab : Tab {
+    uint               inputsGen        = 0;
+    GhostInputsLoader@ inputsLoader;
+    uint[]             saving;
+    bool               showInputsWindow = false;
+    bool               watchLoopActive  = false;
     SaveGhostsTab() {
         super("Curr Ghosts");
     }
-    uint[] saving;
     void DrawInner() override {
         auto mgr = GhostClipsMgr::Get(GetApp());
         if (mgr is null) return;
@@ -2029,12 +1946,10 @@ class SaveGhostsTab : Tab {
             UI::Text("No ghosts loaded.");
             return;
         }
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3, .3, .3, .3));
-        auto nbCols = 7;
-        if (UI::BeginTable("save-ghosts", nbCols, TABLE_FLAGS)) {
+        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3));
+        if (UI::BeginTable("save-ghosts", 7, TABLE_FLAGS)) {
             UI::TableSetupColumn("Ix", UI::TableColumnFlags::WidthFixed, 30.);
             UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
-            // UI::TableSetupColumn("Plat", UI::TableColumnFlags::WidthFixed, 32.);
             UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 70.);
             UI::TableSetupColumn("Inputs", UI::TableColumnFlags::WidthFixed, 32.);
             UI::TableSetupColumn("Spectate", UI::TableColumnFlags::WidthFixed, 32.);
@@ -2042,19 +1957,67 @@ class SaveGhostsTab : Tab {
             UI::TableSetupColumn("Unload", UI::TableColumnFlags::WidthFixed, 32.);
             int launchedCpIx = Ghosts_PP::GetLaunchedCpGhostIx(mgr);
             UI::ListClipper clip(mgr.Ghosts.Length);
-            while (clip.Step()) {
+            while (clip.Step())
                 for (int i = clip.DisplayStart; i < Math::Min(clip.DisplayEnd, mgr.Ghosts.Length); i++) {
                     UI::PushID(i);
-                    auto item = mgr.Ghosts[i];
-                    auto id = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
-                    DrawSaveGhost(mgr.Ghosts[i], i, id, int(i) == launchedCpIx);
+                    DrawSaveGhost(mgr.Ghosts[i], i, GhostClipsMgr::GetInstanceIdAtIx(mgr, i), int(i) == launchedCpIx);
                     UI::PopID();
                 }
-            }
             UI::EndTable();
         }
         UI::PopStyleColor();
         DrawInputs();
+    }
+    void DrawInputs() {
+        if (!showInputsWindow) return;
+        UI::SetNextWindowSize(640, 480, UI::Cond::FirstUseEver);
+        if (UI::Begin("Ghost Inputs###ghost-inputs", showInputsWindow)) DrawInputsWindowBody();
+        UI::End();
+    }
+    void DrawInputsWindowBody() {
+        GhostInputsLoader@ loader = inputsLoader;
+        if (loader is null || loader.parser is null) {
+            UI::Text("No input data.");
+            return;
+        }
+        TmInputChange@[]@ inputs = loader.parser.inputs;
+        loader.EnsureRows();
+        GhostInputRow@[]@ rows = loader.rows;
+        if (loader.Active) {
+            UI::ProgressBar(loader.Progress, vec2(-1, 0), loader.parser.TicksParsed + " / " + loader.parser.TicksTotal + " ticks · " + loader.EtaText);
+            UI::Text(inputs.Length + " input changes (so far) · " + loader.cps.Length + " CPs");
+            UI::Dummy(vec2(0, 4));
+        } else if (loader.finished) {
+            UI::AlignTextToFramePadding();
+            UI::Text(inputs.Length + " input changes · " + loader.cps.Length + " CPs · parsed in " + Time::Format(loader.ElapsedMs) + " \\$<\\$ab4 | \\$i Decode of inputs may have errors. Please report issues. \\$>");
+            UI::Dummy(vec2(0, 4));
+        } else if (loader.failed) {
+            UI::Text("Parsing failed at tick " + loader.parser.TicksParsed + " / " + loader.parser.TicksTotal + " after " + inputs.Length + " changes: " + loader.error);
+            UI::Dummy(vec2(0, 4));
+        } else {
+            UI::Text("Parsing cancelled (" + loader.cancelReason + "); " + inputs.Length + " input changes (partial).");
+            UI::Dummy(vec2(0, 4));
+        }
+        if (rows.Length == 0) return;
+        auto flags = UI::TableFlags::RowBg | UI::TableFlags::SizingFixedFit | UI::TableFlags::ScrollY | UI::TableFlags::Resizable | UI::TableFlags::Hideable | UI::TableFlags::Reorderable;
+        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3, .3, .3, .3));
+        if (UI::BeginTable("ghost-inputs", 9, flags, UI::GetContentRegionAvail())) {
+            UI::TableSetupScrollFreeze(0, 1);
+            UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 84.);
+            UI::TableSetupColumn("Steer", UI::TableColumnFlags::WidthFixed, 64.);
+            UI::TableSetupColumn("Acc", UI::TableColumnFlags::WidthFixed, 42.);
+            UI::TableSetupColumn("Brk", UI::TableColumnFlags::WidthFixed, 42.);
+            UI::TableSetupColumn("Horn", UI::TableColumnFlags::WidthFixed, 46.);
+            UI::TableSetupColumn("Respawn", UI::TableColumnFlags::WidthFixed, 84.);
+            UI::TableSetupColumn("Mouse", UI::TableColumnFlags::WidthFixed | UI::TableColumnFlags::DefaultHide, 80.);
+            UI::TableSetupColumn("Tick", UI::TableColumnFlags::WidthFixed, 50.);
+            UI::TableSetupColumn("Slots", UI::TableColumnFlags::WidthStretch);
+            UI::TableHeadersRow();
+            UI::ListClipper clip(rows.Length);
+            while (clip.Step()) for (int i = clip.DisplayStart; i < Math::Min(clip.DisplayEnd, int(rows.Length)); i++) DrawInputsRow(rows[i]);
+            UI::EndTable();
+        }
+        UI::PopStyleColor();
     }
     void DrawSaveGhost(NGameGhostClips_SClipPlayerGhost@ gc, uint i, uint id, bool isLaunchedCp) {
         CGameCtnGhost@ gm = gc.GhostModel;
@@ -2062,19 +2025,15 @@ class SaveGhostsTab : Tab {
         UI::TableNextRow();
         UI::TableNextColumn();
         UI::AlignTextToFramePadding();
-        UI::Text(Text::Format("%02d. ", i+1));
+        UI::Text(Text::Format("%02d. ", i + 1));
 #if SIG_DEVELOPER
         AddSimpleTooltip("InstanceId: " + Text::Format("0x%08x", id));
 #endif
         UI::TableNextColumn();
         string name = Text::OpenplanetFormatCodes(gm.GhostNickname);
-        if (isLaunchedCp) {
-            name += " \\$z\\$888[CP-sync]";
-        }
+        if (isLaunchedCp) name += " \\$z\\$888[CP-sync]";
         UI::Text(name);
-        if (isLaunchedCp) {
-            AddSimpleTooltip("CP-synced flying respawn PB (special clip player)");
-        }
+        if (isLaunchedCp) AddSimpleTooltip("CP-synced flying respawn PB (special clip player)");
         UI::TableNextColumn();
         UI::Text(rt);
         UI::TableNextColumn();
@@ -2084,7 +2043,22 @@ class SaveGhostsTab : Tab {
         UI::TableNextColumn();
         clicked = UI::Button(Icons::Eye + "##" + i);
         AddSimpleTooltip("Spectate");
-        if (clicked) startnew(CoroutineFuncUserdataInt64(SpectateGhost), int64(i));
+        if (clicked) {
+            auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+            if (ps is null) throw("null playground script");
+            if (S_SetGhostAlphaTo1) ps.Ghosts_SetMaxAlpha(S_GhostOpacitySolo);
+            g_SaveGhostTab.StartWatchGhostsLoopLoop();
+            auto mgr = GhostClipsMgr::Get(GetApp());
+            auto id_ = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
+            if (int(mgr.Ghosts[i].GhostModel.RaceTime) < int(ps.Now) - lastSetStartTime) Call_Ghosts_SetStartTime(ps, ps.Now);
+            g_BlockNextGhostsSetTimeAny = true;
+            log_info("spectating ghost with instance id: " + id_);
+            ps.UnspawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(GetApp().CurrentPlayground.Players[0]).ScriptAPI));
+            ps.UIManager.UIAll.ForceSpectator = true;
+            ps.UIManager.UIAll.SpectatorForceCameraType = 3;
+            ps.UIManager.UIAll.Spectator_SetForcedTarget_Ghost(MwId(id_));
+            if (scrubberMgr !is null && !scrubberMgr.IsStdPlayback) EngineSounds::SetEngineSoundVdBFromSettings_SpawnCoro();
+        }
         UI::TableNextColumn();
         UI::BeginDisabled(saving.Find(id) >= 0);
         clicked = UI::Button(Icons::FloppyO + "##" + i);
@@ -2094,43 +2068,62 @@ class SaveGhostsTab : Tab {
         UI::TableNextColumn();
         clicked = UI::Button(Icons::Times + "##" + i);
         AddSimpleTooltip("Unload ghost");
-        if (clicked) UnloadGhost(i);
-    }
-    void SpectateGhost(int64 _i) {
-        uint i = uint(_i);
-        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        if (ps is null) throw("null playground script");
-        auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
-        if (S_SetGhostAlphaTo1) ps.Ghosts_SetMaxAlpha(S_GhostOpacitySolo);
-        g_SaveGhostTab.StartWatchGhostsLoopLoop();
-        auto mgr = GhostClipsMgr::Get(GetApp());
-        auto id = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
-        auto g = mgr.Ghosts[i].GhostModel;
-        auto ghostPlayTime = int(ps.Now) - lastSetStartTime;
-        if (int(g.RaceTime) < ghostPlayTime) {
-            Call_Ghosts_SetStartTime(ps, ps.Now);
+        if (clicked) {
+            auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+            if (ps is null) throw("null playground script");
+            auto mgr = GhostClipsMgr::Get(GetApp());
+            auto id_ = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
+            Update_ML_SetGhostUnloaded(NadeoServices::LoginToAccountId(mgr.Ghosts[i].GhostModel.GhostLogin));
+            log_info("unloading ghost with instance id: " + id_);
+            ps.GhostMgr.Ghost_Remove(MwId(id_));
+            int ix = saving.Find(id_);
+            if (ix >= 0) saving.RemoveAt(ix);
         }
-        g_BlockNextGhostsSetTimeAny = true;
-        log_info("spectating ghost with instance id: " + id);
-        ps.UnspawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(cp.Players[0]).ScriptAPI));
-        ps.UIManager.UIAll.ForceSpectator = true;
-        ps.UIManager.UIAll.SpectatorForceCameraType = 3;
-        ps.UIManager.UIAll.Spectator_SetForcedTarget_Ghost(MwId(id));
-        if (scrubberMgr !is null && !scrubberMgr.IsStdPlayback)
-            EngineSounds::SetEngineSoundVdBFromSettings_SpawnCoro();
+    }
+    void OnMapChange() override {
+        saving = {};
+    }
+    void SaveGhost(ref@ ghostRef) {
+        auto gm = cast<CGameCtnGhost>(ghostRef);
+        if (gm is null) throw("null ghostRef");
+        auto fileName = Text::Join({ gm.GhostNickname, gm.Validate_ChallengeUid.GetName(), tostring(Time::Stamp) }, "_") + ".ghost.gbx";
+        auto gs = CGameGhostScript();
+        Dev::SetOffset(gs, 0x18, uint(-1));
+        Dev::SetOffset(gs, 0x1C, uint(0));
+        Dev::SetOffset(gs, 0x20, Dev::ForceCast<uint64>(gm).Get());
+        Dev::SetOffset(gs, 0x28, uint64(0));
+        Dev::SetOffset(gs, 0x30, uint64(0));
+        if (gs is null) {
+            NotifyWarning("Failed to create CGameGhostScript");
+            return;
+        }
+        GetApp().Network.ClientManiaAppPlayground.DataFileMgr.Ghost_Upload(HTTP_BASE_URL + "save_ghost/" + fileName, gs, "");
+        yield(10);
+        CleanupGhostScript(gs);
+        Cache::AddSavedGhost(gm, fileName);
+    }
+    void ShowInputs(CGameCtnGhost@ g, GhostInputsSource source = GhostInputsSource::ClipManager, ClearTask@ devTask = null) {
+        inputsGen++;
+        @inputsLoader = null;
+        showInputsWindow = true;
+        try {
+            @inputsLoader = GhostInputsLoader(g, inputsGen, this, source);
+            if (devTask !is null) @inputsLoader.devTask = devTask;
+            startnew(CoroutineFunc(inputsLoader.Run));
+        } catch {
+            showInputsWindow = false;
+            if (devTask !is null) devTask.Release();
+            NotifyWarning("Failed to read ghost inputs: " + getExceptionInfo());
+        }
     }
     void StartWatchGhostsLoopLoop() {
         startnew(CoroutineFunc(this.WatchGhostsToLoopThem));
     }
-    bool watchLoopActive = false;
     void WatchGhostsToLoopThem() {
         if (watchLoopActive) return;
         watchLoopActive = true;
-        auto app = GetApp();
         while (IsSpectatingGhost() && watchLoopActive) {
-            while (IsSpectatingGhost() && int(app.PlaygroundScript.Now) < (int(lastSpectatedGhostRaceTime) + lastSetStartTime + 60 - 10)) {
-                yield();
-            }
+            while (IsSpectatingGhost() && int(GetApp().PlaygroundScript.Now) < (int(lastSpectatedGhostRaceTime) + lastSetStartTime + 60 - 10)) yield();
             if (!IsSpectatingGhost()) break;
             try {
                 if (scrubberMgr !is null && !scrubberMgr.IsPaused && !scrubberMgr.isScrubbing) {
@@ -2148,126 +2141,6 @@ class SaveGhostsTab : Tab {
         watchLoopActive = false;
         g_BlockNextGhostsSetTimeAny = false;
     }
-    void UnloadGhost(uint i) {
-        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        if (ps is null) throw("null playground script");
-        auto mgr = GhostClipsMgr::Get(GetApp());
-        auto id = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
-        Update_ML_SetGhostUnloaded(NadeoServices::LoginToAccountId(mgr.Ghosts[i].GhostModel.GhostLogin));
-        log_info("unloading ghost with instance id: " + id);
-        ps.GhostMgr.Ghost_Remove(MwId(id));
-        auto ix = saving.Find(id);
-        if (ix >= 0) saving.RemoveAt(ix);
-    }
-    string GenGhostFileName(const string&in login, const string&in uid, const string&in nickname, const string&in ts) {
-        return Text::Join({nickname, uid, ts}, "_") + ".ghost.gbx";
-    }
-    void SaveGhost(ref@ ghostRef) {
-        auto gm = cast<CGameCtnGhost@>(ghostRef);
-        if (gm is null) throw("null ghostRef");
-        auto fileName = GenGhostFileName(gm.GhostLogin, gm.Validate_ChallengeUid.GetName(), gm.GhostNickname, tostring(Time::Stamp));
-        auto uploadUrl = HTTP_BASE_URL + "save_ghost/" + fileName;
-        auto gs = CGameGhostScript();
-        auto gPtr = Dev::ForceCast<uint64>(gm).Get();
-        Dev::SetOffset(gs, 0x18, uint(-1));
-        Dev::SetOffset(gs, 0x1C, uint(0));
-        Dev::SetOffset(gs, 0x20, gPtr);
-        Dev::SetOffset(gs, 0x28, uint64(0));
-        Dev::SetOffset(gs, 0x30, uint64(0));
-        if (gs is null) {
-            NotifyWarning("Failed to create CGameGhostScript");
-            return;
-        }
-        GetApp().Network.ClientManiaAppPlayground.DataFileMgr.Ghost_Upload(uploadUrl, gs, "");
-        yield(10);
-        CleanupGhostScript(gs);
-        Cache::AddSavedGhost(gm, fileName);
-    }
-    void OnMapChange() override {
-        saving.RemoveRange(0, saving.Length);
-    }
-    GhostInputsLoader@ inputsLoader;
-    uint inputsGen = 0;
-    bool showInputsWindow = false;
-    void ShowInputs(CGameCtnGhost@ g, GhostInputsSource source = GhostInputsSource::ClipManager, ClearTask@ devTask = null) {
-        inputsGen++;
-        @inputsLoader = null;
-        showInputsWindow = true;
-        try {
-            @inputsLoader = GhostInputsLoader(g, inputsGen, this, source);
-            if (devTask !is null) @inputsLoader.devTask = devTask;
-            startnew(CoroutineFunc(inputsLoader.Run));
-        } catch {
-            showInputsWindow = false;
-            if (devTask !is null) devTask.Release();
-            NotifyWarning("Failed to read ghost inputs: " + getExceptionInfo());
-        }
-    }
-    void DrawInputs() {
-        if (!showInputsWindow) return;
-        UI::SetNextWindowSize(640, 480, UI::Cond::FirstUseEver);
-        if (UI::Begin("Ghost Inputs###ghost-inputs", showInputsWindow)) {
-            DrawInputsWindowBody();
-        }
-        UI::End();
-    }
-    void DrawInputsWindowBody() {
-        GhostInputsLoader@ loader = inputsLoader;
-        if (loader is null || loader.parser is null) {
-            UI::Text("No input data.");
-            return;
-        }
-        TmInputChange@[]@ inputs = loader.parser.inputs;
-        loader.EnsureRows();
-        GhostInputRow@[]@ rows = loader.rows;
-        if (loader.Active) {
-            UI::ProgressBar(loader.Progress, vec2(-1, 0),
-                loader.parser.TicksParsed + " / " + loader.parser.TicksTotal + " ticks · " + loader.EtaText);
-            UI::Text(inputs.Length + " input changes (so far) · " + loader.cps.Length + " CPs");
-            UI::Dummy(vec2(0, 4));
-        } else if (loader.finished) {
-            UI::AlignTextToFramePadding();
-            UI::Text(inputs.Length + " input changes · " + loader.cps.Length + " CPs · parsed in " + Time::Format(loader.ElapsedMs) + " \\$<\\$ab4 | \\$i Decode of inputs may have errors. Please report issues. \\$>");
-            UI::Dummy(vec2(0, 4));
-        } else if (loader.failed) {
-            UI::Text("Parsing failed at tick " + loader.parser.TicksParsed + " / " + loader.parser.TicksTotal
-                + " after " + inputs.Length + " changes: " + loader.error);
-            UI::Dummy(vec2(0, 4));
-        } else {
-            UI::Text("Parsing cancelled (" + loader.cancelReason + "); " + inputs.Length + " input changes (partial).");
-            UI::Dummy(vec2(0, 4));
-        }
-        if (rows.Length == 0) return;
-        auto flags = UI::TableFlags::RowBg
-            | UI::TableFlags::SizingFixedFit
-            | UI::TableFlags::ScrollY
-            | UI::TableFlags::Resizable
-            | UI::TableFlags::Hideable
-            | UI::TableFlags::Reorderable;
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3, .3, .3, .3));
-        int numCols = 9;
-        if (UI::BeginTable("ghost-inputs", numCols, flags, UI::GetContentRegionAvail())) {
-            UI::TableSetupScrollFreeze(0, 1);
-            UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 84.);
-            UI::TableSetupColumn("Steer", UI::TableColumnFlags::WidthFixed, 64.);
-            UI::TableSetupColumn("Acc", UI::TableColumnFlags::WidthFixed, 42.);
-            UI::TableSetupColumn("Brk", UI::TableColumnFlags::WidthFixed, 42.);
-            UI::TableSetupColumn("Horn", UI::TableColumnFlags::WidthFixed, 46.);
-            UI::TableSetupColumn("Respawn", UI::TableColumnFlags::WidthFixed, 84.);
-            UI::TableSetupColumn("Mouse", UI::TableColumnFlags::WidthFixed | UI::TableColumnFlags::DefaultHide, 80.);
-            UI::TableSetupColumn("Tick", UI::TableColumnFlags::WidthFixed, 50.);
-            UI::TableSetupColumn("Slots", UI::TableColumnFlags::WidthStretch);
-            UI::TableHeadersRow();
-            UI::ListClipper clip(rows.Length);
-            while (clip.Step()) {
-                for (int i = clip.DisplayStart; i < Math::Min(clip.DisplayEnd, int(rows.Length)); i++) {
-                    DrawInputsRow(rows[i]);
-                }
-            }
-            UI::EndTable();
-        }
-        UI::PopStyleColor();
-    }
 }
 class ScrubberDebugTab : Tab {
     ScrubberDebugTab() {
@@ -2284,8 +2157,7 @@ class ScrubberDebugTab : Tab {
         DrawValLabel(lastSpectatedGhostRaceTime, "lastSpectatedGhostRaceTime");
         DrawValLabel(lastLoadedGhostRaceTime, "lastLoadedGhostRaceTime");
         DrawValLabel(lastDraw_StartTime, "lastDraw_StartTime");
-        if (ps !is null)
-            DrawValLabel(ps.Now, "ps.Now");
+        if (ps !is null) DrawValLabel(ps.Now, "ps.Now");
         UI::Columns(1);
     }
 }
@@ -2329,15 +2201,12 @@ class ScrubberMgr {
         unpausedFlag = true;
     }
     void ForceUnpause() {
-        if (!IsPaused) return;
-        TogglePause(pauseAt);
+        if (IsPaused) TogglePause(pauseAt);
     }
     void InitScrubberMgr() {
-        auto app = GetApp();
-        if (app is null) return;
-        auto ps = app.PlaygroundScript;
+        auto ps = GetApp().PlaygroundScript;
         if (ps is null) return;
-        auto mgr = GhostClipsMgr::Get(app);
+        auto mgr = GhostClipsMgr::Get(GetApp());
         if (mgr is null) return;
         auto lastGhostStartTime = GhostClipsMgr::GetCurrentGhostTime(mgr);
         if (lastGhostStartTime > 0) pauseAt = ps.Now - lastGhostStartTime;
@@ -2393,21 +2262,12 @@ class ScrubberMgr {
         if (allowEasing && S_ApplyScrubEasing && !UI::IsKeyDown(UI::Key::LeftCtrl)) {
             auto diff = setProg - pauseAt;
             diff = diff < 0.0 ? -diff : diff;
-            if (diff > 0.01) {
-                auto decay = S_ScrubEasingDecay;
-                if (setProg <= 0.0) decay *= 4.0;
-                pauseAt = SmoothFollow(pauseAt, setProg, g_DT_sec, decay);
-            } else {
-                pauseAt = setProg;
-            }
-        } else {
-            pauseAt = setProg;
-        }
+            if (diff > 0.01) pauseAt = SmoothFollow(pauseAt, setProg, g_DT_sec, S_ScrubEasingDecay * (setProg <= 0.0 ? 4.0 : 1.0));
+            else pauseAt = setProg;
+        } else pauseAt = setProg;
         auto newStartTime = setProg >= 0.0 ? ps.Now - pauseAt : -1.0;
         if (pauseAt < 0.0) pauseAt = 0.0;
-        if (ps !is null) {
-            Call_Ghosts_SetStartTime(ps, int(newStartTime));
-        }
+        if (ps !is null) Call_Ghosts_SetStartTime(ps, int(newStartTime));
         if (!IsStdPlayback || !unpausedFlag) {
             log_debug("pause via setprog: " + IsStdPlayback + ", " + unpausedFlag);
             auto mgr = GhostClipsMgr::Get(GetApp());
@@ -2445,7 +2305,6 @@ class ScrubberMgr {
             lastSetForcedCamera = 1;
             lastSpectatedGhostInstanceId.Value = uint(-1);
         }
-        auto mgr = GhostClipsMgr::Get(app);
         auto newStartTime = ps.Now - int(pauseAt);
         KinematicsControl::IsApplied = isSpectating;
         if (isSpectating) {
@@ -2453,10 +2312,10 @@ class ScrubberMgr {
             if (currDur > 0) KinematicsControl::SetKinematicsTime(app, currDur);
         }
         CameraPolish::Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
-        NoFlashCar::IsApplied = (pauseAt > 50.0) && (IsPaused || (!unpausedFlag));
+        NoFlashCar::IsApplied = pauseAt > 50.0 && (IsPaused || !unpausedFlag);
         if (IsPaused || isScrubbing) Call_Ghosts_SetStartTime(ps, newStartTime);
         else if (!unpausedFlag && !isScrubbing && IsCustPlayback) {
-            auto td = GhostClipsMgr::AdvanceClipPlayersByDelta(mgr, playbackSpeed);
+            auto td = GhostClipsMgr::AdvanceClipPlayersByDelta(GhostClipsMgr::Get(app), playbackSpeed);
             if (td.x < 0) {
                 pauseAt = 0.0;
                 DoPause();
@@ -3171,20 +3030,6 @@ void DrawValLabel(float v, const string&in l) {
 void DrawValLabel(bool v, const string&in l) {
     DrawValLabel(tostring(v), l);
 }
-ManagerDesc@ FindManager(uint wantedTypeId) {
-    if (GetApp().GameScene is null) return null;
-    auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
-    auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
-    if (mgrs is null) return null;
-    auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
-    for (uint i = 0; i < mgrCount; i++) {
-        auto typeId = Dev::GetOffsetUint32(mgrs, i * 0x18);
-        if (typeId != wantedTypeId) continue;
-        auto ty = Reflection::GetType(typeId);
-        return ManagerDesc((ty is null ? "Unknown" : ty.Name) + " (" + Text::Format("%08x", typeId) + ")", typeId, Dev::GetOffsetUint64(mgrs, i * 0x18 + 0x8), Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10));
-    }
-    return null;
-}
 void ForceGhostAlphaLoop() {
     auto app = GetApp();
     while (true) {
@@ -3689,9 +3534,21 @@ void TextATFP(const string&in text) {
     UI::Text(text);
 }
 void TryReadingGhostClipsMgrOffset() {
-    if (GhostClipsMgrOffset != 0) return;
-    auto desc = FindManager(Reflection::GetType("NGameGhostClips_SMgr").ID);
-    if (desc !is null) GhostClipsMgrOffset = desc.Offset;
+    if (GhostClipsMgrOffset == 0) {
+        auto wantedTypeId = Reflection::GetType("NGameGhostClips_SMgr").ID;
+        if (GetApp().GameScene !is null) {
+            auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
+            auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
+            if (mgrs !is null) {
+                auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
+                for (uint i = 0; i < mgrCount; i++)
+                    if (Dev::GetOffsetUint32(mgrs, i * 0x18) == wantedTypeId) {
+                        GhostClipsMgrOffset = Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10) * 0x8 + 0x10;
+                        break;
+                    }
+            }
+        }
+    }
 }
 void Unload() {
     if (!GameVersionSafe) return;
@@ -3968,7 +3825,7 @@ namespace Cache {
         }
         LoginNames[login + _name] = true;
         SaveToLoginCache(j);
-        g_Players.OnPlayerAdded();
+        g_Players.UpdatePlayerFilter();
     }
     void AddRecord(CMapRecord@ rec, const string&in login, const string&in nickname) {
         auto RecId = CalcRecId(rec.WebServicesUserId, rec.MapUid.GetName(), rec.Time, rec.Timestamp);
@@ -3990,7 +3847,7 @@ namespace Cache {
         AddLogin(rec.WebServicesUserId, login, nickname);
         SaveAndProcessRecord(j);
         NotifySuccess("Saved ghost: " + nickname + " / " + time);
-        g_Saved.OnNewGhostSaved();
+        g_Saved.ClearLocalCache();
     }
     void AddSavedGhost(CGameCtnGhost@ g, const string&in fileName) {
         auto login = g.GhostLogin;
@@ -4010,7 +3867,7 @@ namespace Cache {
         Ghosts[fileName] = GhostsArr.Length;
         GhostsArr.InsertLast(j);
         SaveToGhostsCache(j);
-        g_Saved.OnNewGhostSaved();
+        g_Saved.ClearLocalCache();
     }
     void AddToFavorites(const string&in login) {
         auto j = Json::Object();
@@ -4350,7 +4207,17 @@ namespace GhostClipsMgr {
     NGameGhostClips_SMgr@ Get(CGameCtnApp@ app) {
         if (app.GameScene is null) return null;
         if (GhostClipsMgrOffset == 0) {
-            TryReadingGhostClipsMgrOffset();
+            auto wantedTypeId = Reflection::GetType("NGameGhostClips_SMgr").ID;
+            if (GetApp().GameScene is null) return null;
+            auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
+            auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
+            if (mgrs is null) return null;
+            auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
+            for (uint i = 0; i < mgrCount; i++)
+                if (Dev::GetOffsetUint32(mgrs, i * 0x18) == wantedTypeId) {
+                    GhostClipsMgrOffset = Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10) * 0x8 + 0x10;
+                    break;
+                }
             if (GhostClipsMgrOffset == 0) return null;
         }
         return Dev::ForceCast<NGameGhostClips_SMgr@>(Dev::GetOffsetNod(app.GameScene, GhostClipsMgrOffset)).Get();
@@ -4712,10 +4579,11 @@ namespace Inputs {
 namespace KinematicsControl {
     MemPatcher kinematicsControlPatch("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
     bool get_IsApplied() {
-        return kinematicsControlPatch.IsApplied;
+        return kinematicsControlPatch.applied;
     }
     void set_IsApplied(bool value) {
-        kinematicsControlPatch.IsApplied = value;
+        if (value) kinematicsControlPatch.Apply();
+        else kinematicsControlPatch.Unapply();
     }
     void SetKinematicsTime(CGameCtnApp@ app, uint newSceneTime) {
         if (app !is null && app.GameScene !is null) Dev::SetOffset(app.GameScene, O_GAMESSCENE_TIME, newSceneTime);
@@ -4767,11 +4635,16 @@ namespace NoFlashCar {
     MemPatcher MP_Set338Pattern1 = MemPatcher(Set338Pattern1, { Set338P1Offset }, { "90 90 90 90 90 90 90 90" });
     MemPatcher MP_Set338Pattern2 = MemPatcher(Set338Pattern2, { Set338P2Offset }, { "90 90 90 90 90 90 90 90" });
     bool get_IsApplied() {
-        return MP_Set338Pattern1.IsApplied && MP_Set338Pattern2.IsApplied;
+        return MP_Set338Pattern1.applied && MP_Set338Pattern2.applied;
     }
     void set_IsApplied(bool value) {
-        MP_Set338Pattern1.IsApplied = value;
-        MP_Set338Pattern2.IsApplied = value;
+        if (value) {
+            MP_Set338Pattern1.Apply();
+            MP_Set338Pattern2.Apply();
+        } else {
+            MP_Set338Pattern1.Unapply();
+            MP_Set338Pattern2.Unapply();
+        }
     }
 }
 namespace ScrubberWindow {
