@@ -1391,7 +1391,7 @@ class HttpServer {
         try {
             @resp = RequestHandler(reqType, reqRoute, headers, buf);
         } catch {
-            log_error("Exception in RequestHandler: " + getExceptionInfo());
+            if (S_LogLevel >= LogLevel::Error) error("[ERROR] Exception in RequestHandler: " + getExceptionInfo());
             resp.status = 500;
             resp.body = "Exception: " + getExceptionInfo();
         }
@@ -2881,11 +2881,11 @@ void OverrideGameSafetyCheck_Settings() {
     UI::Text("Check request ended: " + tostring(requestEnded));
     if (!GameVersionSafe) {
         if (UI::Button("Disable safety features and run anyway")) {
-            OverrideGameSafetyCheck_GhostsPP();
+            GameVersionSafe = true;
         }
         UI::SetItemTooltip("Temporary. Lasts until you restart the game.");
         if (UI::Button("Disable safety features and run and remember game version")) {
-            OverrideGameSafetyCheck_GhostsPP();
+            GameVersionSafe = true;
             S_SavedOkayGameVersion = TmGameVersion;
         }
         UI::SetItemTooltip("Permanent. Lasts until the game is updated.");
@@ -3379,7 +3379,7 @@ void DrawScrubber() {
             * (GetCurrFontSize() / 16.) * UI::GetScale();
         auto btnWidthFull = btnWidth + ScrubberWindow::spacing.x;
         float setProg = scrubberMgr.pauseAt;
-        if (scrubberMgr.pauseAt == 0.0) setProg = MaxD(t, -2000.0);
+        if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
         if (Math::Abs(t - setProg) > 2.0) {
             log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
         }
@@ -3800,8 +3800,7 @@ bool GetStatusFromOpenplanet() {
     try {
         auto j = Json::Parse(req.String());
         auto myVer = Meta::ExecutingPlugin().Version;
-        if (!j.HasKey(myVer) || j[myVer].GetType() != Json::Type::Object) return false;
-        return j[myVer].HasKey(TmGameVersion);
+        return j[myVer].GetType() != Json::Type::Object ? false : j[myVer].HasKey(TmGameVersion);
     } catch {
         warn("exception: " + getExceptionInfo());
         return RetryGetStatus(2000);
@@ -3827,14 +3826,10 @@ HttpResponse@ HandleGetGhost(const string&in type, const string&in route, dictio
 }
 HttpResponse@ HandleGhostUpload(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body) {
     if (type != "POST" && type != "GET") return HttpResponse(405, "Must be a POST or GET request.");
-    if (!route.ToLower().EndsWith(".ghost.gbx")) {
-        return _404_Response;
-    }
+    if (!route.ToLower().EndsWith(".ghost.gbx")) return _404_Response;
     uint suffix = 0;
     auto lastSlash = route.LastIndexOf("/");
-    if (lastSlash == -1) {
-        return HttpResponse(400, "Bad path: " + route);
-    }
+    if (lastSlash == -1) return HttpResponse(400, "Bad path: " + route);
     auto filename = Net::UrlDecode(route.SubStr(lastSlash + 1));
     auto fullPath = Cache::GetGhostFilename(filename);
     while (IO::FileExists(fullPath)) {
@@ -3842,20 +3837,15 @@ HttpResponse@ HandleGhostUpload(const string&in type, const string&in route, dic
         if (suffix >= 100) throw("More than 100 replays with the same filename...");
     }
     string folderPath = GetFolderPath(fullPath);
-    if (type == "GET") {
+    if (type == "GET")
         try {
             IO::File gfile(fullPath, IO::FileMode::Read);
             return HttpResponse(200, gfile.ReadToEnd());
         } catch {
             return HttpResponse(500, "Exception reading ghost: " + getExceptionInfo());
         }
-    }
-    if (S_ShowSaveNotifications) {
-        Notify("Saving ghost to: " + fullPath);
-    }
-    if (!IO::FolderExists(folderPath)) {
-        IO::CreateFolder(folderPath, true);
-    }
+    if (S_ShowSaveNotifications) Notify("Saving ghost to: " + fullPath);
+    if (!IO::FolderExists(folderPath)) IO::CreateFolder(folderPath, true);
     Cache::SaveGhostFile(filename, body);
     return HttpResponse(200, fullPath);
 }
@@ -3878,58 +3868,38 @@ bool IsGhostLoaded(Json::Value@ j) {
     auto mgr = GhostClipsMgr::Get(GetApp());
     for (uint i = 0; i < mgr.Ghosts.Length; i++) {
         auto gm = mgr.Ghosts[i].GhostModel;
-        if (int(gm.RaceTime) == time) {
-            string name = j['name'];
-            if (gm.GhostNickname == name) {
-                return true;
-            }
-        }
+        if (int(gm.RaceTime) == time && gm.GhostNickname == j['name']) return true;
     }
     return false;
 }
 bool IsPauseMenuOpen() {
-    auto net = GetApp().Network;
-    try {
-        return net.PlaygroundClientScriptAPI.IsInGameMenuDisplayed;
-    } catch {}
-    return false;
+    auto pcsa = GetApp().Network.PlaygroundClientScriptAPI;
+    return pcsa is null ? false : pcsa.IsInGameMenuDisplayed;
 }
 bool IsPlayerDriving() {
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
-    if (cp is null) return false;
-    if (cp.GameTerminals.Length == 0) return false;
-    auto gt = cp.GameTerminals[0];
-    if (gt.UISequence_Current == SGamePlaygroundUIConfig::EUISequence::Finish) return true;
-    if (gt.UISequence_Current != SGamePlaygroundUIConfig::EUISequence::Playing) return false;
-    if (gt.GUIPlayer is null || gt.ControlledPlayer is null) return false;
-    return gt.GUIPlayer.User.Id.Value == gt.ControlledPlayer.User.Id.Value;
+    if (cp is null || cp.GameTerminals.Length == 0) return false;
+    if (cp.GameTerminals[0].UISequence_Current == SGamePlaygroundUIConfig::EUISequence::Finish) return true;
+    return cp.GameTerminals[0].UISequence_Current != SGamePlaygroundUIConfig::EUISequence::Playing || cp.GameTerminals[0].GUIPlayer is null || cp.GameTerminals[0].ControlledPlayer is null ? false : cp.GameTerminals[0].GUIPlayer is cp.GameTerminals[0].ControlledPlayer;
 }
 bool IsSpectatingGhost(CGamePlaygroundScript@ ps = null) {
     if (ps is null) {
         @ps = GetApp().PlaygroundScript;
         if (ps is null) return false;
     }
-    if (ps.UIManager is null) return false;
-    return ps.UIManager.UIAll.ForceSpectator;
+    return ps.UIManager is null ? false : ps.UIManager.UIAll.ForceSpectator;
 }
 bool IsTimeAttackDebounced(CTrackManiaNetworkServerInfo@ si) {
     if (lastTaCheck + 1000 > Time::Now) return lastTaCheckResult;
     lastTaCheck = Time::Now;
-    lastTaCheckResult = si.CurGameModeStr == "TM_TimeAttack_Online"
-        || si.CurGameModeStr == "TM_COTDQualifications_Online";
+    lastTaCheckResult = si.CurGameModeStr == "TM_TimeAttack_Online" || si.CurGameModeStr == "TM_COTDQualifications_Online";
     return lastTaCheckResult;
 }
 bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
-    if (ps is null) return false;
-    return ps.Now >= UNLOCK_TIMER_AMOUNT;
+    return ps is null ? false : ps.Now >= UNLOCK_TIMER_AMOUNT;
 }
 bool IsWSID(const string&in wsid) {
-    if (wsid.Length != 36) return false;
-    if (wsid[8] != 0x2d) return false;
-    if (wsid[13] != 0x2d) return false;
-    if (wsid[18] != 0x2d) return false;
-    if (wsid[23] != 0x2d) return false;
-    return true;
+    return wsid.Length == 36 && wsid[8] == 0x2d && wsid[13] == 0x2d && wsid[18] == 0x2d && wsid[23] == 0x2d;
 }
 string LengthAndOffset(uint length, uint offset) {
     return "length=" + length + "&offset=" + offset;
@@ -3960,38 +3930,16 @@ void LoadingGhosts_New(uint nbGhosts) {
     LoadingGhosts_NbTotal += nbGhosts;
 }
 void log_debug(const string&in msg) {
-    if (S_LogLevel >= LogLevel::Debug)
-        trace("[DEBUG] " + msg);
-}
-void log_error(const string&in msg) {
-    if (S_LogLevel >= LogLevel::Error)
-        error("[ERROR] " + msg);
+    if (S_LogLevel >= LogLevel::Debug) trace("[DEBUG] " + msg);
 }
 void log_info(const string&in msg) {
-    if (S_LogLevel >= LogLevel::Info)
-        print("[INFO] " + msg);
+    if (S_LogLevel >= LogLevel::Info) print("[INFO] " + msg);
 }
 void log_trace(const string&in msg) {
-    if (S_LogLevel >= LogLevel::Trace)
-        trace("[TRACE] " + msg);
+    if (S_LogLevel >= LogLevel::Trace) trace("[TRACE] " + msg);
 }
 void log_warn(const string&in msg) {
-    if (S_LogLevel >= LogLevel::Warning)
-        warn("[WARNING] " + msg);
-}
-bool LooksLikePtr(CMwNod@ nod, uint offset) {
-    auto ptr = Dev::GetOffsetUint64(nod, offset);
-    return ptr > 0xFFFFFFFFFF && ptr < 0x0000030FFEEDDCC
-        && ptr & 0xF == 0;
-}
-bool LooksLikeString(CMwNod@ nod, uint offset) {
-    auto strPtr = Dev::GetOffsetUint64(nod, offset);
-    auto strLen = Dev::GetOffsetUint32(nod, offset + 0xC);
-    return (strPtr == 0 && strLen == 0
-        || (strLen < 12)
-        || (strLen >= 12 && strLen < 128
-            && strPtr > 0xFFFFFFFFFF && strPtr < 0x0000030FFEEDDCC)
-        );
+    if (S_LogLevel >= LogLevel::Warning) warn("[WARNING] " + msg);
 }
 void Loop_BeforeScripts() {
     auto app = cast<CGameManiaPlanet>(GetApp());
@@ -4031,7 +3979,7 @@ void ManuallyAdvanceScrubberAfterAutoUnlock() {
 }
 void MapCoro() {
     s_currMap = CurrentMap;
-    while(true) {
+    while (true) {
         sleep(273);
         if (s_currMap != CurrentMap) {
             s_currMap = CurrentMap;
@@ -4042,20 +3990,14 @@ void MapCoro() {
 bool MatchFilter(const string&in filter, const string&in text) {
     return filter.Length == 0 || text.ToLower().Contains(filter);
 }
-double MaxD(double a, double b) {
-    return a > b ? a : b;
-}
 void ML_PG_Callback(ref@ r) {
-    if (scrubberMgr is null) return;
-    if (GetApp().CurrentPlayground is null) return;
+    if (scrubberMgr is null || GetApp().CurrentPlayground is null) return;
     GPSScrubbing::Update();
-    if (GetApp().PlaygroundScript is null) return;
-    scrubberMgr.Update();
+    if (GetApp().PlaygroundScript !is null) scrubberMgr.Update();
 }
 uint Network_GetPlaygroundTime() {
     auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
-    if (pcsapi is null) return 0;
-    return pcsapi.GameTime;
+    return pcsapi is null ? 0 : pcsapi.GameTime;
 }
 void Notify(const string&in msg) {
     UI::ShowNotification(Meta::ExecutingPlugin().Name, msg);
@@ -4077,17 +4019,15 @@ void nvg_DrawLetterbox(float t) {
     float screenH = Display::GetHeight();
     float screenW = Display::GetWidth();
     float lbHeight = lbPctFromEdge * screenH;
-    float lbTopPos = Math::Lerp(-lbHeight, 0, t);
-    float lbBottomPos = Math::Lerp(screenH, screenH - lbHeight, t);
     nvg::Reset();
     nvg::BeginPath();
     nvg::FillColor(vec4(0, 0, 0, 1));
-    nvg::Rect(vec2(0, lbTopPos), vec2(screenW, lbHeight));
+    nvg::Rect(vec2(0, Math::Lerp(-lbHeight, 0, t)), vec2(screenW, lbHeight));
     nvg::Fill();
     nvg::ClosePath();
     nvg::BeginPath();
     nvg::FillColor(vec4(0, 0, 0, 1));
-    nvg::Rect(vec2(0, lbBottomPos), vec2(screenW, lbHeight));
+    nvg::Rect(vec2(0, Math::Lerp(screenH, screenH - lbHeight, t)), vec2(screenW, lbHeight));
     nvg::Fill();
     nvg::ClosePath();
     nvg::BeginPath();
@@ -4098,25 +4038,16 @@ void OnMapChange() {
     lastSpectatedGhostRaceTime = 0;
     lastLoadedGhostRaceTime = 0;
     maxTime = 0.;
-    if (s_currMap.Length > 0) {
-        @g_GhostFinder = GhostFinder();
-    }
+    if (s_currMap.Length > 0) @g_GhostFinder = GhostFinder();
     if (tabs is null) return;
-    for (uint i = 0; i < tabs.Length; i++) {
-        tabs[i].OnMapChange();
-    }
+    for (uint i = 0; i < tabs.Length; i++) tabs[i].OnMapChange();
     if (scrubberMgr is null) return;
     scrubberMgr.ResetAll();
     EngineSounds::Unapply();
 }
 void OnUpdatedGpsScrubbingSetting() {
     Hook_UpdateMediatrackerClipCurrentTime.SetApplied(S_EnableGPSScrubbing);
-    if (!S_EnableGPSScrubbing) {
-        GPSScrubbing::_SetActiveClip(null);
-    }
-}
-void OverrideGameSafetyCheck_GhostsPP(bool safe = true) {
-    GameVersionSafe = safe;
+    if (!S_EnableGPSScrubbing) GPSScrubbing::_SetActiveClip(null);
 }
 void RegisterUnhookFunction(UnapplyHookFn@ fn) {
     if (fn is null) throw("null fn passted to reg unhook fn");
@@ -4128,19 +4059,16 @@ void RenderLoadingGhostsMsg() {
         lastRenderLoadingCounts = nat3(LoadingGhosts_NbDone, LoadingGhosts_NbTotal, LoadingGhosts_NbError);
     }
     if (LoadingGhosts_Loading <= 0 && Time::Now > lastRenderLoadingInProg + 500) return;
-    auto screen = vec2(Display::GetWidth(), Display::GetHeight());
-    auto pos = screen * vec2(.5, .2);
-    string _loadingStr = "Loading: " + lastRenderLoadingCounts.x + " / " + lastRenderLoadingCounts.y;
-    if (lastRenderLoadingCounts.z > 0) {
-        _loadingStr += " (Failed: "+lastRenderLoadingCounts.z+")";
-    }
+    auto screen = Display::GetSize();
+    auto _loadingStr = "Loading: " + lastRenderLoadingCounts.x + " / " + lastRenderLoadingCounts.y;
+    if (lastRenderLoadingCounts.z > 0) _loadingStr += " (Failed: " + lastRenderLoadingCounts.z + ")";
     float fs = 0.03 * screen.y;
     nvg::Reset();
     nvg::BeginPath();
     nvg::FontFace(Inputs::g_NvgFontBold);
     nvg::FontSize(fs);
     nvg::TextAlign(nvg::Align::Center | nvg::Align::Middle);
-    DrawTextWithStroke(pos, _loadingStr, vec4(1), fs / 10.);
+    DrawTextWithStroke(screen * vec2(.5, .2), _loadingStr, vec4(1), fs / 10.);
 }
 bool RetryGetStatus(uint delay) {
     trace('retrying GetStatusFromOpenplanet in ' + delay + ' ms');
