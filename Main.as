@@ -1810,7 +1810,7 @@ class GhostFinder {
         return true;
     }
     Json::Value@[]@ SearchForRanks(uint time, uint nb) {
-        auto resp = MapMonitor::GetMapLbSurround(uid, time);
+        auto resp = GetMapLbSurround(uid, time);
         if (!LbRespLooksGood(resp)) {
             NotifyWarning('Failed to find ghosts around ' + Time::Format(time));
             return {};
@@ -3916,6 +3916,9 @@ bool GetGhostVisibility() {
     if (!GameVersionSafe) throw("Call to unsafe dev method");
     return Dev::GetOffsetUint32(GetSpecialUserProfile(GetApp()), GhostVisOffset) == 1;
 }
+Json::Value@ GetMapLbSurround(const string&in mapUid, int score) {
+    return CallMapMonitorApiPath('/map/' + mapUid + '/' + score + '/refresh');
+}
 uint GetMwId(const string&in name) {
     MwId id;
     id.SetName(name);
@@ -5690,11 +5693,6 @@ namespace Live {
     Json::Value@ GetMapRecordsMeat(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length=5, uint offset=0) {
         auto resp = GetMapRecords(seasonUid, mapUid, onlyWorld, length, offset);
         return resp['tops'][0]['top'];
-    }
-}
-namespace MapMonitor {
-    Json::Value@ GetMapLbSurround(const string&in mapUid, int score) {
-        return CallMapMonitorApiPath('/map/' + mapUid + '/' + score + '/refresh');
     }
 }
 namespace NodPtrs {
