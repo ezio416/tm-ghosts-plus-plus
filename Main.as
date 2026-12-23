@@ -1947,7 +1947,7 @@ class RawBufferElem {
     uint64 get_Ptr() { return ptr; }
     uint64 get_ElSize() { return size; }
     void CheckOffset(uint o, uint len) {
-        if (o+len > size) throw("index out of range: " + o + " + " + len);
+        if (o + len > size) throw("index out of range: " + o + " + " + len);
     }
     uint64 opIndex(uint i) {
         uint o = i * 0x8;
@@ -1958,38 +1958,9 @@ class RawBufferElem {
         CheckOffset(o, 16);
         return RawBuffer(ptr + o, size, behindPointer);
     }
-    string GetString(uint o) {
-        CheckOffset(o, 16);
-        auto nod = Dev_GetNodFromPointer(ptr + o);
-        return Dev::GetOffsetString(nod, 0);
-    }
-    void SetString(uint o, const string&in val) {
-        CheckOffset(o, 16);
-        auto nod = Dev_GetNodFromPointer(ptr + o);
-        Dev::SetOffset(nod, 0, val);
-    }
-    CMwNod@ GetNod(uint o) {
-        return Dev_GetNodFromPointer(GetUint64(o));
-    }
-    void SetNod(uint o, CMwNod@ nod) {
-        CheckOffset(o, 8);
-        Dev::SetOffset(Dev_GetNodFromPointer(ptr), o, nod);
-    }
     uint64 GetUint64(uint o) {
         CheckOffset(o, 8);
         return Dev::ReadUInt64(ptr + o);
-    }
-    void SetUint64(uint o, uint64 value) {
-        CheckOffset(o, 8);
-        Dev::Write(ptr + o, value);
-    }
-    string GetMwIdValue(uint o) {
-        CheckOffset(o, 4);
-        return GetMwIdName(Dev::ReadUInt32(ptr + o));
-    }
-    void SetMwIdValue(uint o, const string&in value) {
-        CheckOffset(o, 4);
-        Dev::Write(ptr + o, GetMwId(value));
     }
     uint32 GetUint32(uint o) {
         CheckOffset(o, 4);
@@ -1999,33 +1970,9 @@ class RawBufferElem {
         CheckOffset(o, 4);
         Dev::Write(ptr + o, value);
     }
-    uint16 GetUint16(uint o) {
-        CheckOffset(o, 2);
-        return Dev::ReadUInt16(ptr + o);
-    }
     uint8 GetUint8(uint o) {
         CheckOffset(o, 1);
         return Dev::ReadUInt8(ptr + o);
-    }
-    void SetUint8(uint o, uint8 value) {
-        CheckOffset(o, 1);
-        Dev::Write(ptr + o, value);
-    }
-    bool GetBool(uint o) {
-        CheckOffset(o, 1);
-        return Dev::ReadUInt8(ptr + o) != 0;
-    }
-    void SetBool(uint o, bool value) {
-        CheckOffset(o, 1);
-        Dev::Write(ptr + o, uint8(value ? 1 : 0));
-    }
-    float GetFloat(uint o) {
-        CheckOffset(o, 4);
-        return Dev::ReadFloat(ptr + o);
-    }
-    void SetFloat(uint o, float value) {
-        CheckOffset(o, 4);
-        Dev::Write(ptr + o, value);
     }
     int32 GetInt32(uint o) {
         CheckOffset(o, 4);
@@ -2034,75 +1981,6 @@ class RawBufferElem {
     void SetInt32(uint o, int value) {
         CheckOffset(o, 4);
         Dev::Write(ptr + o, value);
-    }
-    nat3 GetNat3(uint o) {
-        CheckOffset(o, 12);
-        return Dev::ReadNat3(ptr + o);
-    }
-    void SetNat3(uint o, const nat3&in value) {
-        CheckOffset(o, 12);
-        Dev::Write(ptr + o, value);
-    }
-    int3 GetInt3(uint o) {
-        CheckOffset(o, 12);
-        return Dev::ReadInt3(ptr + o);
-    }
-    void SetInt3(uint o, const int3&in value) {
-        CheckOffset(o, 12);
-        Dev::Write(ptr + o, value);
-    }
-    vec2 GetVec2(uint o) {
-        CheckOffset(o, 8);
-        return Dev::ReadVec2(ptr + o);
-    }
-    void SetVec2(uint o, vec2 value) {
-        CheckOffset(o, 8);
-        Dev::Write(ptr + o, value);
-    }
-    vec3 GetVec3(uint o) {
-        CheckOffset(o, 12);
-        return Dev::ReadVec3(ptr + o);
-    }
-    void SetVec3(uint o, vec3 value) {
-        CheckOffset(o, 12);
-        Dev::Write(ptr + o, value);
-    }
-    vec4 GetVec4(uint o) {
-        CheckOffset(o, 16);
-        return Dev::ReadVec4(ptr + o);
-    }
-    void SetVec4(uint o, const vec4&in value) {
-        CheckOffset(o, 16);
-        Dev::Write(ptr + o, value);
-    }
-    mat3 GetMat3(uint o) {
-        CheckOffset(o, 36);
-        return mat3(Dev::ReadVec3(ptr + o), Dev::ReadVec3(ptr + o + 12), Dev::ReadVec3(ptr + o + 24));
-    }
-    iso4 GetIso4(uint o) {
-        CheckOffset(o, 48);
-        return Dev::ReadIso4(ptr + o);
-    }
-    mat4 GetMat4(uint o) {
-        CheckOffset(o, 64);
-        return mat4(Dev::ReadVec4(ptr + o), Dev::ReadVec4(ptr + o + 16), Dev::ReadVec4(ptr + o + 32), Dev::ReadVec4(ptr + o + 48));
-    }
-    void SetMat3(uint o, const mat3&in value) {
-        CheckOffset(o, 36);
-        Dev::Write(ptr + o, vec4(value.xx, value.xy, value.xz, value.yx));
-        Dev::Write(ptr + o + 16, vec4(value.yy, value.yz, value.zx, value.zy));
-        Dev::Write(ptr + o + 32, value.zz);
-    }
-    void SetIso4(uint o, const iso4&in value) {
-        CheckOffset(o, 48);
-        Dev::Write(ptr + o, value);
-    }
-    void SetMat4(uint o, const mat4&in value) {
-        CheckOffset(o, 64);
-        Dev::Write(ptr + o, vec4(value.xx, value.xy, value.xz, value.xw));
-        Dev::Write(ptr + o + 16, vec4(value.yx, value.yy, value.yz, value.yw));
-        Dev::Write(ptr + o + 32, vec4(value.zx, value.zy, value.zz, value.zw));
-        Dev::Write(ptr + o + 48, vec4(value.tx, value.ty, value.tz, value.tw));
     }
 }
 class ReferencedGhost {
