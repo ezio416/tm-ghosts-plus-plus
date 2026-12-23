@@ -679,15 +679,11 @@ class GhostFinder {
     Json::Value@[] apiRespForTimes;
     bool           gotTopRecords = false;
     bool           initStarted   = false;
-    bool           isLoading     = false;
     nat2[]         knownTimes;
-    int            nbPlayers     = -1;
     string         uid;
-    int            worstTime     = -1;
     GhostFinder() {
         trace('GhostFinder init');
         uid = CurrentMap;
-        if (uid.Length == 0) return;
     }
     void AddJsonTime(ref@ jsonObj) {
         auto j = cast<Json::Value>(jsonObj);
@@ -714,35 +710,6 @@ class GhostFinder {
             knownTimes.InsertLast(nat2(rank, time));
             apiRespForTimes.InsertLast(j);
         }
-    }
-    string[]@ FindAroundTime(uint time, uint nb) {
-        Json::Value@[] found;
-        auto path = '/map/' + uid + '/' + time + '/refresh';
-        AssertGoodPath(path);
-        auto url = "https://map-monitor.xk.io" + path;
-        log_trace("[CallMapMonitorApiPath] Requesting: " + url);
-        Net::HttpRequest@ req = Net::HttpGet(url);
-        while (!req.Finished()) yield();
-        auto resp = req.Json();
-        if (resp.GetType() != Json::Type::Object || resp['tops'].GetType() != Json::Type::Array || resp['tops'].Length == 0 || resp['tops'][0].GetType() != Json::Type::Object || resp['tops'][0]['top'].GetType() != Json::Type::Array) NotifyWarning('Failed to find ghosts around ' + Time::Format(time));
-        else {
-            auto recs = resp['tops'][0]['top'];
-            log_debug('SearchForRanks found: ' + Json::Write(recs));
-            for (uint i = 0; i < recs.Length; i++) {
-                auto j = recs[i];
-                auto accountId = string(j['accountId']);
-                auto login = NadeoServices::AccountIdToLogin(accountId);
-                j['time'] = int(j['score']);
-                j['login'] = login;
-                j['name'] = NadeoServices::GetDisplayNameAsync(accountId);
-                if (recs[i]['accountId'] == "07386a4c-f744-40f6-82a6-7b8a037f3500") continue;
-                found.InsertLast(recs[i]);
-            }
-        }
-        string[] ret;
-        for (uint i = 0; i < found.Length; i++) if (!IsGhostLoaded(found[i])) ret.InsertLast(found[i]['accountId']);
-        log_trace('FindAroundTime (' + time + ', ' + nb + '): ' + Text::Join(ret, ", "));
-        return ret;
     }
     void Init() {
         if (initStarted) return;
