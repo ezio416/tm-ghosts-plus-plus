@@ -244,8 +244,7 @@ void set_ActiveCam(uint value) {
     if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, O_GAMECAM_ACTIVE_CAM_TYPE, value);
     else warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
 }
-funcdef HttpResponse@ ReqHandlerFunc(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body);
-funcdef bool          UnapplyHookFn();
+funcdef bool UnapplyHookFn();
 enum EStart {
     NotStarted,
     Character,
@@ -635,7 +634,7 @@ class FunctionHookHelperAsync : FunctionHookHelper {
         super(pattern, offset, padding, functionName, pushRegs, findPtrEarly);
         startnew(CoroutineFunc(_InnerLoop));
     }
-    protected void _InnerLoop() {
+    void _InnerLoop() {
         while (keepLooping) {
             yield();
             if (setAppliedFlag) {
@@ -951,13 +950,13 @@ class GhostInputsLoader {
     }
 }
 class HookHelper {
-    protected string             functionName;
-    protected Dev::HookInfo@     hookInfo;
-    protected int                offset;
-    protected uint               padding;
-    protected string             pattern;
-    protected uint64             patternPtr;
-    protected Dev::PushRegisters pushReg;
+    string             functionName;
+    Dev::HookInfo@     hookInfo;
+    int                offset;
+    uint               padding;
+    string             pattern;
+    uint64             patternPtr;
+    Dev::PushRegisters pushReg;
     HookHelper(const string&in pattern, int offset, uint padding, const string&in functionName, Dev::PushRegisters pushRegs = Dev::PushRegisters::SSE, bool findPtrEarly = false) {
         this.pattern = pattern;
         this.offset = offset;
@@ -1029,7 +1028,7 @@ class HttpResponse {
         this.status = status;
         @this._buf = buf;
     }
-    protected void InitHeaders(uint contentLength, const string&in contentType = "text/plain") {
+    void InitHeaders(uint contentLength, const string&in contentType = "text/plain") {
         headers['Content-Length'] = tostring(contentLength);
         headers['Content-Type'] = contentType;
         headers['Server'] = "AngelScript HttpServer " + Meta::ExecutingPlugin().Version;
@@ -1049,11 +1048,10 @@ class HttpResponse {
     }
 }
 class HttpServer {
-    string                 host  = "localhost";
-    uint16                 port  = 29805;
-    ReqHandlerFunc@        RequestHandler;
-    protected Net::Socket@ socket;
-    protected ServerState  state = ServerState::NotStarted;
+    string       host  = "localhost";
+    uint16       port  = 29805;
+    Net::Socket@ socket;
+    ServerState  state = ServerState::NotStarted;
     HttpServer(uint16 port) {
         this.port = port;
     }
@@ -1064,7 +1062,7 @@ class HttpServer {
         this.port = port;
         this.host = hostname;
     }
-    protected void AcceptConnections() {
+    void AcceptConnections() {
         while (state == ServerState::Running) {
             yield();
             auto client = socket.Accept();
@@ -1073,25 +1071,7 @@ class HttpServer {
             startnew(CoroutineFuncUserdata(this.RunClient), client);
         }
     }
-    void StartServer() {
-        if (RequestHandler is null) throw("Must set .RequestHandler before starting server!");
-        if (state != ServerState::NotStarted) throw("Cannot start HTTP server twice.");
-        @socket = Net::Socket();
-        log_info("Starting server: " + host + ":" + port);
-        if (!socket.Listen(host, port)) {
-            log_warn('HttpServer terminated with error: failed to start listening');
-            state = ServerState::Error;
-            try {
-                socket.Close();
-            } catch {};
-            @socket = null;
-            return;
-        }
-        state = ServerState::Running;
-        log_info("Server running.");
-        startnew(CoroutineFunc(this.AcceptConnections));
-    }
-    protected void RunClient(ref@ clientRef) {
+    void RunClient(ref@ clientRef) {
         auto client = cast<Net::Socket>(clientRef);
         if (client is null) return;
         uint clientStarted = Time::Now;
@@ -1101,71 +1081,73 @@ class HttpServer {
             client.Close();
             return;
         }
-        RunRequest(client);
-        log_trace("Closing client.");
-        client.Close();
-    }
-    protected void RunRequest(Net::Socket@ client) {
         string reqLine;
         if (!client.ReadLine(reqLine)) {
             log_warn("RunRequest: could not read first line!");
-            return;
-        }
-        reqLine = reqLine.Trim();
-        auto reqParts = reqLine.Split(" ", 3);
-        log_trace("RunRequest got first line: " + reqLine + " (parts: " + reqParts.Length + ")");
-        dictionary headers;
-        string nextLine;
-        while (true) {
-            while (client.Available() == 0) yield();
-            client.ReadLine(nextLine);
-            nextLine = nextLine.Trim();
-            if (nextLine.Length > 0) {
-                auto parts = nextLine.Split(":", 2);
-                if (parts.Length < 2) log_warn("Header line failed to parse: " + nextLine + " // " + parts[0]);
-                else {
-                    headers[parts[0]] = parts[1];
-                    if (parts[0].ToLower().Contains("authorization")) parts[1] = "<auth omitted>";
-                    log_trace("Parsed header line: " + parts[0] + ": " + parts[1]);
+        } else {
+            reqLine = reqLine.Trim();
+            auto reqParts = reqLine.Split(" ", 3);
+            log_trace("RunRequest got first line: " + reqLine + " (parts: " + reqParts.Length + ")");
+            dictionary headers;
+            string nextLine;
+            while (true) {
+                while (client.Available() == 0) yield();
+                client.ReadLine(nextLine);
+                nextLine = nextLine.Trim();
+                if (nextLine.Length > 0) {
+                    auto parts = nextLine.Split(":", 2);
+                    if (parts.Length < 2) log_warn("Header line failed to parse: " + nextLine + " // " + parts[0]);
+                    else {
+                        headers[parts[0]] = parts[1];
+                        if (parts[0].ToLower().Contains("authorization")) parts[1] = "<auth omitted>";
+                        log_trace("Parsed header line: " + parts[0] + ": " + parts[1]);
+                    }
                 }
+                else break;
             }
-            else break;
+            log_trace("Got " + headers.GetSize() + " headers.");
+            if (!reqParts[2].StartsWith("HTTP/1.")) {
+                log_warn("Unsupported HTTP version: " + reqParts[2]);
+            } else {
+                MemoryBuffer@ buf;
+                if (headers.Exists('Content-Length')) @buf = client.ReadBuffer(Text::ParseInt(string(headers['Content-Length'])));
+                if (client.Available() > 0) log_warn("After reading headers and body there are " + client.Available() + " bytes remaining!");
+                HttpResponse@ resp = HttpResponse();
+                try {
+                    log_trace("Route: " + reqParts[1]);
+                    if (buf is null) @buf = MemoryBuffer();
+                    log_trace("Data length: " + buf.GetSize());
+                    if (reqParts[1].StartsWith('/save_ghost/')) @resp = HandleGhostUpload(reqParts[0], reqParts[1], headers, buf);
+                    else if (reqParts[1].StartsWith('/get_ghost/')) @resp = HandleGetGhost(reqParts[0], reqParts[1], headers, buf);
+                    else {
+                        log_trace("Did not find route.");
+                        @resp = _404_Response;
+                    }
+                } catch {
+                    if (S_LogLevel >= LogLevel::Error) error("[ERROR] Exception in RequestHandler: " + getExceptionInfo());
+                    resp.status = 500;
+                    resp.body = "Exception: " + getExceptionInfo();
+                }
+                auto keys = resp.headers.GetKeys();
+                for (uint i = 0; i < keys.Length; i++) keys[i] += keys[i].ToLower().Contains("authorization") ? ": <auth omitted>" : ": " + string(resp.headers[keys[i]]);
+                string respHdrsStr = Text::Join(keys, "\r\n");
+                string fullResponse = reqParts[2] + " " + resp.status + " " + resp.StatusMsgText() + "\r\n" + respHdrsStr;
+                fullResponse += "\r\n\r\n" + resp.body;
+                auto respBuf = MemoryBuffer();
+                respBuf.Write(fullResponse);
+                log_debug("Response: " + fullResponse);
+                if (resp._buf !is null) {
+                    resp._buf.Seek(0);
+                    respBuf.WriteFromBuffer(resp._buf, resp._buf.GetSize());
+                }
+                respBuf.Seek(0);
+                client.Write(respBuf, respBuf.GetSize());
+                log_info("[" + Time::Stamp + " | " + client.GetRemoteIP() + "] " + reqParts[0] + " " + reqParts[1] + " " + resp.status);
+                log_trace("Completed request.");
+            }
         }
-        log_trace("Got " + headers.GetSize() + " headers.");
-        auto reqType = reqParts[0];
-        auto reqRoute = reqParts[1];
-        auto httpVersion = reqParts[2];
-        if (!httpVersion.StartsWith("HTTP/1.")) {
-            log_warn("Unsupported HTTP version: " + httpVersion);
-            return;
-        }
-        MemoryBuffer@ buf;
-        if (headers.Exists('Content-Length')) @buf = client.ReadBuffer(Text::ParseInt(string(headers['Content-Length'])));
-        if (client.Available() > 0) log_warn("After reading headers and body there are " + client.Available() + " bytes remaining!");
-        HttpResponse@ resp = HttpResponse();
-        try {
-            @resp = RequestHandler(reqType, reqRoute, headers, buf);
-        } catch {
-            if (S_LogLevel >= LogLevel::Error) error("[ERROR] Exception in RequestHandler: " + getExceptionInfo());
-            resp.status = 500;
-            resp.body = "Exception: " + getExceptionInfo();
-        }
-        auto keys = resp.headers.GetKeys();
-        for (uint i = 0; i < keys.Length; i++) keys[i] += keys[i].ToLower().Contains("authorization") ? ": <auth omitted>" : ": " + string(resp.headers[keys[i]]);
-        string respHdrsStr = Text::Join(keys, "\r\n");
-        string fullResponse = httpVersion + " " + resp.status + " " + resp.StatusMsgText() + "\r\n" + respHdrsStr;
-        fullResponse += "\r\n\r\n" + resp.body;
-        auto respBuf = MemoryBuffer();
-        respBuf.Write(fullResponse);
-        log_debug("Response: " + fullResponse);
-        if (resp._buf !is null) {
-            resp._buf.Seek(0);
-            respBuf.WriteFromBuffer(resp._buf, resp._buf.GetSize());
-        }
-        respBuf.Seek(0);
-        client.Write(respBuf, respBuf.GetSize());
-        log_info("[" + Time::Stamp + " | " + client.GetRemoteIP() + "] " + reqType + " " + reqRoute + " " + resp.status);
-        log_trace("Completed request.");
+        log_trace("Closing client.");
+        client.Close();
     }
 }
 class Intervals : Tab {
@@ -1310,7 +1292,7 @@ class MemPatcher {
     MemPatcher(const string&in pattern, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
         Setup({ pattern }, offsets, newBytes, expected);
     }
-    protected void Setup(string[]@ patterns, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
+    void Setup(string[]@ patterns, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
         @this.patterns = patterns;
         patternDisplay = Json::Write(patterns.ToJson());
         @this.newBytes = newBytes;
@@ -1498,7 +1480,7 @@ class RawBuffer {
         }
         return RawBufferElem(ptr2 + elStartOffset, size);
     }
-    private void _Setup(uint64 bufPtr, uint structSize, bool structBehindPtr) {
+    void _Setup(uint64 bufPtr, uint structSize, bool structBehindPtr) {
         if (bufPtr > 0x40000000000 || bufPtr % 8 != 0 || bufPtr == 0) throw("Bad buffer pointer: " + Text::FormatPointer(bufPtr));
         this.ptr = bufPtr;
         size = structSize;
@@ -1957,7 +1939,7 @@ class ScrubberMgr {
         kinematicsControlPatch.Unapply();
         CameraPolish::Hook_CameraUpdatePos.Unapply();
     }
-    protected void ScrubWatcher() {
+    void ScrubWatcher() {
         while (UI::IsMouseDown(UI::MouseButton::Left)) yield();
         if (isScrubbingShouldUnpause) DoUnpause();
         isScrubbing = false;
@@ -2272,7 +2254,7 @@ void Main() {
         if (!(KnownSafe = GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1)) {
             bool fromOpenplanet = GetStatusFromOpenplanet();
             trace("Got GameVersionSafe status: " + fromOpenplanet);
-            if (!(GameVersionSafe = GameVersionSafe || fromOpenplanet || TmGameVersion == S_SavedOkayGameVersion)) WarnBadGameVersion();
+            if (!(GameVersionSafe = GameVersionSafe || fromOpenplanet || TmGameVersion == S_SavedOkayGameVersion)) NotifyWarning("This plugin has not been verified to work properly with this game version (" + TmGameVersion + "), therefore it's currently disabled.\n\nThere's nothing you need to do - checking new game updates is a manual process done by the developer that avoids crashing your game.\n\nTo use the plugin anyway, check the last tab of its settings.", 20000);
         }
     }
     if (!KnownSafe) while (!GameVersionSafe || GetApp().RootMap !is null) yield();
@@ -2315,7 +2297,10 @@ void OnSettingsChanged() {
 }
 void Render() {
     if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
-    if (S_DrawLetterboxBars) UpdateDrawLetterboxBars();
+    if (S_DrawLetterboxBars) {
+        if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
+        if (lbAnimMgr.Update(IsSpectatingGhost())) nvg_DrawLetterbox(lbAnimMgr.animOut);
+    }
     DrawScrubber();
     RenderLoadingGhostsMsg();
 }
@@ -2553,7 +2538,10 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         if (forcedCamType >= 3) newCam = fwd ? 0 : 2;
         ps.UIManager.UIAll.SpectatorForceCameraType = lastSetForcedCamera = newCam;
         if (newCam == 2) SetDrivableCamFlag(GetApp().CurrentPlayground.GameTerminals[0], false);
-    } else if (clickSetOffset) startnew(UpdateGhostsSetOffsets);
+    } else if (clickSetOffset) {
+        warn("DEPRECATED FUNCTION CALLED: UpdateGhostsSetOffsets");
+        warn("Disabled to prevent cheating with ghost offsets");
+    }
     return setProg;
 }
 void DrawGhostOpacityControls(bool compact = false) {
@@ -2980,11 +2968,8 @@ HttpResponse@ HandleGhostUpload(const string&in type, const string&in route, dic
     return HttpResponse(200, fullPath);
 }
 void InitGP() {
-    yield();
-    yield();
-    yield();
-    auto app = GetApp();
-    while (app.PlaygroundScript is null) yield();
+    yield(3);
+    while (GetApp().PlaygroundScript is null) yield();
     _OnEnabledOrStart();
     startnew(WatchAndRemoveFadeOut);
     trace('init done');
@@ -3248,15 +3233,6 @@ bool RetryGetStatus(uint delay) {
     trace('retrying...');
     return GetStatusFromOpenplanet();
 }
-HttpResponse@ RouteRequests(const string&in type, const string&in route, dictionary@ headers, MemoryBuffer@ body) {
-    log_trace("Route: " + route);
-    if (body is null) @body = MemoryBuffer();
-    log_trace("Data length: " + body.GetSize());
-    if (route.StartsWith('/save_ghost/')) return HandleGhostUpload(type, route, headers, body);
-    if (route.StartsWith('/get_ghost/')) return HandleGetGhost(type, route, headers, body);
-    log_trace("Did not find route.");
-    return _404_Response;
-}
 string ScrubCameraModeIcon(int forcedCamType) {
     return forcedCamType == 0 ? Icons::VideoCamera : forcedCamType == 2 ? Icons::Arrows : Icons::Camera;
 }
@@ -3344,33 +3320,10 @@ bool SortGhosts(const Json::Value@ const&in a, const Json::Value@ const&in b) {
     if (a is null) return false;
     if (b is null) return true;
     return (int(a['time']) - int(b['time'])) < 0;
-};
-void StartHttpServer() {
-    if (server !is null) return;
-    @server = HttpServer(HOSTNAME, PORT);
-    @server.RequestHandler = RouteRequests;
-    server.StartServer();
 }
 void TextATFP(const string&in text) {
     UI::AlignTextToFramePadding();
     UI::Text(text);
-}
-void TryReadingGhostClipsMgrOffset() {
-    if (GhostClipsMgrOffset == 0) {
-        auto wantedTypeId = Reflection::GetType("NGameGhostClips_SMgr").ID;
-        if (GetApp().GameScene !is null) {
-            auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
-            auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
-            if (mgrs !is null) {
-                auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
-                for (uint i = 0; i < mgrCount; i++)
-                    if (Dev::GetOffsetUint32(mgrs, i * 0x18) == wantedTypeId) {
-                        GhostClipsMgrOffset = Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10) * 0x8 + 0x10;
-                        break;
-                    }
-            }
-        }
-    }
 }
 void Unload() {
     if (!GameVersionSafe) return;
@@ -3420,14 +3373,6 @@ void Update_ML_SyncAll() {
     auto wsids = ghostWsidsLoaded.GetKeys();
     for (uint i = 0; i < wsids.Length; i++) Update_ML_SetGhostLoaded(wsids[i]);
 }
-void UpdateDrawLetterboxBars() {
-    if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
-    if (lbAnimMgr.Update(IsSpectatingGhost())) nvg_DrawLetterbox(lbAnimMgr.animOut);
-}
-void UpdateGhostsSetOffsets() {
-    warn("DEPRECATED FUNCTION CALLED: UpdateGhostsSetOffsets");
-    warn("Disabled to prevent cheating with ghost offsets");
-}
 double UpdateMaxScrubberTime(CSmArenaRulesMode@ ps = null, bool resetBeforeUpdate = false) {
     maxTime = resetBeforeUpdate ? 0.0 : Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
     maxTimePre = maxTime;
@@ -3445,9 +3390,6 @@ void warn_every_60_s(const string&in msg) {
     } else NotifyWarning(msg);
     warnTracker[msg] = Time::Now;
     warn(msg);
-}
-void WarnBadGameVersion() {
-    NotifyWarning("This plugin has not been verified to work properly with this game version (" + TmGameVersion + "), therefore it's currently disabled.\n\nThere's nothing you need to do - checking new game updates is a manual process done by the developer that avoids crashing your game.\n\nTo use the plugin anyway, check the last tab of its settings.", 20000);
 }
 void WatchAndRemoveFadeOut() {
     auto app = GetApp();
@@ -3776,7 +3718,24 @@ namespace Cache {
         PopulateFromFile(Ghosts, GhostsArr, INDEX_GHOSTS_FILE);
         PopulateFromFile(Maps, MapsArr, CACHE_MAPS_FILE);
         PopulateLoginNames();
-        StartHttpServer();
+        if (server is null) {
+            @server = HttpServer(HOSTNAME, PORT);
+            if (server.state != ServerState::NotStarted) throw("Cannot start HTTP server twice.");
+            @server.socket = Net::Socket();
+            log_info("Starting server: " + server.host + ":" + server.port);
+            if (!server.socket.Listen(server.host, server.port)) {
+                log_warn('HttpServer terminated with error: failed to start listening');
+                server.state = ServerState::Error;
+                try {
+                    server.socket.Close();
+                } catch { }
+                @server.socket = null;
+            } else {
+                server.state = ServerState::Running;
+                log_info("Server running.");
+                startnew(CoroutineFunc(server.AcceptConnections));
+            }
+        }
         isLoading = false;
     }
     void LoadGhost(const string&in key) {
