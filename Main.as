@@ -752,7 +752,16 @@ class GhostFinder {
         if (uid != s_currMap) return;
         log_trace('GhostFinder.Init running');
         log_trace('done load nb players');
-        auto arr = Live::GetMapRecordsMeat("Personal_Best", uid, true, 100);
+        auto path = "/api/token/leaderboard/group/Personal_Best/map/" + uid + "/top?onlyWorld=true&" + LengthAndOffset(100, 0);
+        AssertGoodPath(path);
+        auto route = NadeoServices::BaseURLLive() + path;
+        NadeoServices::AddAudience("NadeoLiveServices");
+        while (!NadeoServices::IsAuthenticated("NadeoLiveServices")) yield();
+        log_trace("[FetchLiveEndpoint] Requesting: " + route);
+        auto req = NadeoServices::Get("NadeoLiveServices", route);
+        req.Start();
+        while (!req.Finished()) yield();
+        auto arr = req.Json()['tops'][0]['top'];
         awaitable@[] coros;
         for (uint i = 0; i < arr.Length; i++) coros.InsertLast(startnew(CoroutineFuncUserdata(AddJsonTime), arr[i]));
         await(coros);
@@ -4344,25 +4353,6 @@ namespace Inputs {
         nvg::FillColor(borderColor);
         nvg::TextAlign(nvg::Align::Middle | nvg::Align::Center);
         nvg::TextBox(pos.x, pos.y + size.y / 2, size.x, drawPct ? Text::Format("%.0f%%", value * 100.) : text);
-    }
-}
-namespace Live {
-    Json::Value@ GetMapRecords(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length = 5, uint offset = 0) {
-        string qParams = onlyWorld ? "?onlyWorld=true" : "";
-        if (onlyWorld) qParams += "&" + LengthAndOffset(length, offset);
-        auto path = "/api/token/leaderboard/group/" + seasonUid + "/map/" + mapUid + "/top" + qParams;
-        AssertGoodPath(path);
-        auto route = NadeoServices::BaseURLLive() + path;
-        NadeoServices::AddAudience("NadeoLiveServices");
-        while (!NadeoServices::IsAuthenticated("NadeoLiveServices")) yield();
-        log_trace("[FetchLiveEndpoint] Requesting: " + route);
-        auto req = NadeoServices::Get("NadeoLiveServices", route);
-        req.Start();
-        while (!req.Finished()) yield();
-        return req.Json();
-    }
-    Json::Value@ GetMapRecordsMeat(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length = 5, uint offset = 0) {
-        return GetMapRecords(seasonUid, mapUid, onlyWorld, length, offset)['tops'][0]['top'];
     }
 }
 namespace ScrubberWindow {
