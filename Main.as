@@ -305,46 +305,28 @@ enum ServerState {
     Error
 }
 class AnimMgr {
-    float t = 0.0;
-    float animOut = 0.0;
     float animDuration;
-    bool lastGrowing = false;
-    uint lastGrowingChange = 0;
-    uint lastGrowingCheck = 0;
+    float animOut           = 0.0;
+    bool  lastGrowing       = false;
+    uint  lastGrowingChange = 0;
+    uint  lastGrowingCheck  = 0;
+    float t                 = 0.0;
     AnimMgr(bool startOpen = false, float duration = 250.0) {
         t = startOpen ? 1.0 : 0.0;
         animOut = t;
         animDuration = duration;
     }
-    void SetAt(float newT) {
-        t = newT;
-        lastGrowingChange = Time::Now;
-    }
     bool Update(bool growing, float clampMax = 1.0) {
         if (lastGrowingChange == 0) lastGrowingChange = Time::Now;
         if (lastGrowingCheck == 0) lastGrowingCheck = Time::Now;
-        float delta = float(int(Time::Now) - int(lastGrowingCheck)) / animDuration;
-        delta = Math::Min(delta, 0.2);
         lastGrowingCheck = Time::Now;
-        float sign = growing ? 1.0 : -1.0;
-        t = Math::Clamp(t + sign * delta, 0.0, 1.0);
+        t = Math::Clamp(t + (growing ? 1.0 : -1.0) * Math::Min(float(int(Time::Now) - int(lastGrowingCheck)) / animDuration, 0.2), 0.0, 1.0);
         if (lastGrowing != growing) {
             lastGrowing = growing;
             lastGrowingChange = Time::Now;
         }
-        animOut = -(t * (t - 2.));
-        animOut = Math::Min(clampMax, animOut);
+        animOut = Math::Min(clampMax, -(t * (t - 2.)));
         return animOut > 0.;
-    }
-    float Progress {
-        get {
-            return animOut;
-        }
-    }
-    bool IsDone {
-        get {
-            return animOut >= 1.0;
-        }
     }
 }
 class AroundRank : Tab {
@@ -356,12 +338,18 @@ class AroundRank : Tab {
     }
 }
 class ClearTask {
+    CMwNod@                 nod;
+    bool                    released = false;
     CWebServicesTaskResult@ task;
-    CMwNod@ nod;
-    bool released = false;
-    CGameUserManagerScript@ userMgr { get { return cast<CGameUserManagerScript>(nod); } }
-    CGameDataFileManagerScript@ dataFileMgr { get { return cast<CGameDataFileManagerScript>(nod); } }
-    CGameScoreAndLeaderBoardManagerScript@ scoreMgr { get { return cast<CGameScoreAndLeaderBoardManagerScript>(nod); } }
+    CGameUserManagerScript@ get_userMgr() {
+        return cast<CGameUserManagerScript>(nod);
+    }
+    CGameDataFileManagerScript@ get_dataFileMgr() {
+        return cast<CGameDataFileManagerScript>(nod);
+    }
+    CGameScoreAndLeaderBoardManagerScript@ get_scoreMgr() {
+        return cast<CGameScoreAndLeaderBoardManagerScript>(nod);
+    }
     ClearTask(CWebServicesTaskResult@ task, CMwNod@ owner) {
         @this.task = task;
         @nod = owner;
@@ -399,37 +387,25 @@ class DebugClipsTab : Tab {
     DebugClipsTab() {
         super("[D] Clips");
     }
-    void DrawInner() override {
-        auto mgr = GhostClipsMgr::Get(GetApp());
-        if (mgr is null) return;
-        auto clip1 = GhostClipsMgr::GetMainClipPlayer(mgr);
-        auto clip2 = GhostClipsMgr::GetPBClipPlayer(mgr);
-        uint64 clip1Ptr = Dev::GetOffsetUint64(mgr, GhostClipsMgr::O_GhostClipsMgr_ClipPlayer1);
-        uint64 clip2Ptr = Dev::GetOffsetUint64(mgr, GhostClipsMgr::O_GhostClipsMgr_ClipPlayer2);
-        auto debug1 = GetGhostClipPlayerDebugValues(clip1);
-        auto debug2 = GetGhostClipPlayerDebugValues(clip2);
-        DrawClip("clip1", clip1, clip1Ptr, debug1);
-        UI::Separator();
-        DrawClip("clip2 (PB clip)", clip2, clip2Ptr, debug2);
-        if (clip2 !is null && clip2.Clip !is null) {
-            UI::Text("Tracks: " + clip2.Clip.Tracks.Length);
-        }
-        if (clip2 !is null && UI::Button("Explore PB Clip")) {
-            ExploreNod("PB Clip", clip2);
-        }
-    }
     void DrawClip(const string&in name, CGameCtnMediaClipPlayer@ clip, uint64 ptr, string[]@ debugVals) {
         UI::Text(name);
         UI::Indent();
         CopiableLabel("ptr: " + Text::FormatPointer(ptr), Text::FormatPointer(ptr));
         UI::Text("Debug vals: " + Text::Join(debugVals, ", "));
-        if (UI::Button("Pause " + name)) {
-            SetGhostClipPlayerPaused(clip, 3.0);
-        }
-        if (UI::Button("Unpause " + name)) {
-            SetGhostClipPlayerUnpaused(clip, 3.0, float(GhostClipsMgr::GetMaxGhostDuration(GetApp())) / 1000.);
-        }
+        if (UI::Button("Pause " + name)) SetGhostClipPlayerPaused(clip, 3.0);
+        if (UI::Button("Unpause " + name)) SetGhostClipPlayerUnpaused(clip, 3.0, float(GhostClipsMgr::GetMaxGhostDuration(GetApp())) / 1000.);
         UI::Unindent();
+    }
+    void DrawInner() override {
+        auto mgr = GhostClipsMgr::Get(GetApp());
+        if (mgr is null) return;
+        auto clip1 = GhostClipsMgr::GetMainClipPlayer(mgr);
+        auto clip2 = GhostClipsMgr::GetPBClipPlayer(mgr);
+        DrawClip("clip1", clip1, Dev::GetOffsetUint64(mgr, GhostClipsMgr::O_GhostClipsMgr_ClipPlayer1), GetGhostClipPlayerDebugValues(clip1));
+        UI::Separator();
+        DrawClip("clip2 (PB clip)", clip2, Dev::GetOffsetUint64(mgr, GhostClipsMgr::O_GhostClipsMgr_ClipPlayer2), GetGhostClipPlayerDebugValues(clip2));
+        if (clip2 !is null && clip2.Clip !is null) UI::Text("Tracks: " + clip2.Clip.Tracks.Length);
+        if (clip2 !is null && UI::Button("Explore PB Clip")) ExploreNod("PB Clip", clip2);
     }
 }
 class DebugGhostsTab : Tab {
@@ -438,81 +414,68 @@ class DebugGhostsTab : Tab {
     }
     void DrawInner() override {
         auto mgr = GhostClipsMgr::Get(GetApp());
-        if (mgr is null) return;
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-            DrawDebugGhost(mgr.Ghosts[i], i);
-        }
+        if (mgr !is null) for (uint i = 0; i < mgr.Ghosts.Length; i++) DrawDebugGhost(mgr.Ghosts[i], i);
     }
     void DrawDebugGhost(NGameGhostClips_SClipPlayerGhost@ gc, uint i) {
-        auto gm = gc.GhostModel;
-        auto gmPtr = Dev::GetOffsetUint64(gc, GetOffset("NGameGhostClips_SClipPlayerGhost", "GhostModel"));
         auto zcc = gc.GhostZoneCountryCache;
-        auto clip = gc.Clip;
-        if (UI::TreeNode(gm.GhostNickname + "( "+Time::Format(gm.RaceTime)+" )" + "##" + i, UI::TreeNodeFlags::None)) {
-            if (zcc is null) {
-                UI::Text("GhostZoneCountryCache is null");
-            } else {
-                if (UI::TreeNode("GhostZoneCountryCache##" + i, UI::TreeNodeFlags::DefaultOpen)) {
-                    UI::Columns(2);
-                    DrawValLabel(zcc.Description, "Description");
-                    DrawValLabel(zcc.IdName, "IdName");
-                    DrawValLabel(tostring(zcc.IsGroup), "IsGroup");
-                    DrawValLabel(zcc.Name, "Name");
-                    DrawValLabel(zcc.Login, "Login");
-                    DrawValLabel(zcc.Path, "Path");
-                    UI::Columns(1);
-                    UI::TreePop();
-                }
+        if (UI::TreeNode(gc.GhostModel.GhostNickname + "( " + Time::Format(gc.GhostModel.RaceTime) + " )" + "##" + i, UI::TreeNodeFlags::None)) {
+            if (zcc is null) UI::Text("GhostZoneCountryCache is null");
+            else if (UI::TreeNode("GhostZoneCountryCache##" + i, UI::TreeNodeFlags::DefaultOpen)) {
+                UI::Columns(2);
+                DrawValLabel(zcc.Description, "Description");
+                DrawValLabel(zcc.IdName, "IdName");
+                DrawValLabel(tostring(zcc.IsGroup), "IsGroup");
+                DrawValLabel(zcc.Name, "Name");
+                DrawValLabel(zcc.Login, "Login");
+                DrawValLabel(zcc.Path, "Path");
+                UI::Columns(1);
+                UI::TreePop();
             }
             if (UI::TreeNode("CGameCtnMediaClip##" + i, UI::TreeNodeFlags::DefaultOpen)) {
                 UI::Columns(2);
-                DrawValLabel(clip.LocalPlayerClipEntIndex, "LocalPlayerClipEntIndex");
-                DrawValLabel(clip.Compat_IntroRelativeToBlock, "Compat_IntroRelativeToBlock");
-                DrawValLabel(clip.IdName, "IdName");
-                DrawValLabel(clip.Name, "Name");
-                DrawValLabel(clip.StopOnRespawn, "StopOnRespawn");
-                DrawValLabel(clip.StopWhenLeave, "StopWhenLeave");
-                DrawValLabel(clip.StopWhenRespawn, "StopWhenRespawn");
-                DrawValLabel(clip.TriggersBeforeRaceStart, "TriggersBeforeRaceStart");
-                DrawValLabel(clip.Tracks.Length, "Tracks.Length");
+                DrawValLabel(gc.Clip.LocalPlayerClipEntIndex, "LocalPlayerClipEntIndex");
+                DrawValLabel(gc.Clip.Compat_IntroRelativeToBlock, "Compat_IntroRelativeToBlock");
+                DrawValLabel(gc.Clip.IdName, "IdName");
+                DrawValLabel(gc.Clip.Name, "Name");
+                DrawValLabel(gc.Clip.StopOnRespawn, "StopOnRespawn");
+                DrawValLabel(gc.Clip.StopWhenLeave, "StopWhenLeave");
+                DrawValLabel(gc.Clip.StopWhenRespawn, "StopWhenRespawn");
+                DrawValLabel(gc.Clip.TriggersBeforeRaceStart, "TriggersBeforeRaceStart");
+                DrawValLabel(gc.Clip.Tracks.Length, "Tracks.Length");
                 UI::Columns(1);
-                if (UI::Button("Explore Clip##"+i)) {
-                    ExploreNod("Clip", clip);
-                }
+                if (UI::Button("Explore Clip##" + i)) ExploreNod("Clip", gc.Clip);
                 UI::TreePop();
             }
             if (UI::TreeNode("Model##" + i, UI::TreeNodeFlags::DefaultOpen)) {
                 UI::Columns(2);
-                CopiableLabel("ptr", Text::FormatPointer(gmPtr), true);
-                DrawValLabel(gm.Size, "Size");
-                DrawValLabel(gm.Duration, "Duration");
-                DrawValLabel(gm.RaceTime, "RaceTime");
-                DrawValLabel(gm.NbRespawns, "NbRespawns");
-                DrawValLabel(gm.StuntsScore, "StuntsScore");
-                DrawValLabel(gm.ModelIdentAuthor.GetName(), "ModelIdentAuthor");
-                DrawValLabel(gm.ModelIdentName.GetName(), "ModelIdentName");
-                DrawValLabel(gm.GhostAvatarName, "GhostAvatarName");
-                DrawValLabel(gm.GhostCountryPath, "GhostCountryPath");
-                DrawValLabel(gm.GhostLogin, "GhostLogin");
-                DrawValLabel(gm.GhostNickname, "GhostNickname");
-                DrawValLabel(gm.GhostTrigram, "GhostTrigram");
-                DrawValLabel(gm.LightTrailColor.ToString(), "LightTrailColor");
-                DrawValLabel(tostring(gm.m_GhostNameLogoType), "m_GhostNameLogoType");
-                DrawValLabel(gm.Validate_ChallengeUid.GetName(), "Validate_ChallengeUid");
-                DrawValLabel(gm.Validate_CpuKind, "Validate_CpuKind");
-                DrawValLabel(gm.Validate_ExeChecksum, "Validate_ExeChecksum");
-                DrawValLabel(gm.Validate_ExeVersion, "Validate_ExeVersion");
-                DrawValLabel(gm.Validate_ExtraTool_Info, "Validate_ExtraTool_Info");
-                DrawValLabel(gm.Validate_GameMode, "Validate_GameMode");
-                DrawValLabel(gm.Validate_GameModeCustomData, "Validate_GameModeCustomData");
-                DrawValLabel(gm.Validate_OsKind, "Validate_OsKind");
-                DrawValLabel(gm.Validate_ScopeId, "Validate_ScopeId");
-                DrawValLabel(gm.Validate_ScopeType, "Validate_ScopeType");
-                DrawValLabel(gm.Validate_TitleId, "Validate_TitleId");
+                CopiableLabel("ptr", Text::FormatPointer(Dev::GetOffsetUint64(gc, GetOffset("NGameGhostClips_SClipPlayerGhost", "GhostModel"))), true);
+                DrawValLabel(gc.GhostModel.Size, "Size");
+                DrawValLabel(gc.GhostModel.Duration, "Duration");
+                DrawValLabel(gc.GhostModel.RaceTime, "RaceTime");
+                DrawValLabel(gc.GhostModel.NbRespawns, "NbRespawns");
+                DrawValLabel(gc.GhostModel.StuntsScore, "StuntsScore");
+                DrawValLabel(gc.GhostModel.ModelIdentAuthor.GetName(), "ModelIdentAuthor");
+                DrawValLabel(gc.GhostModel.ModelIdentName.GetName(), "ModelIdentName");
+                DrawValLabel(gc.GhostModel.GhostAvatarName, "GhostAvatarName");
+                DrawValLabel(gc.GhostModel.GhostCountryPath, "GhostCountryPath");
+                DrawValLabel(gc.GhostModel.GhostLogin, "GhostLogin");
+                DrawValLabel(gc.GhostModel.GhostNickname, "GhostNickname");
+                DrawValLabel(gc.GhostModel.GhostTrigram, "GhostTrigram");
+                DrawValLabel(gc.GhostModel.LightTrailColor.ToString(), "LightTrailColor");
+                DrawValLabel(tostring(gc.GhostModel.m_GhostNameLogoType), "m_GhostNameLogoType");
+                DrawValLabel(gc.GhostModel.Validate_ChallengeUid.GetName(), "Validate_ChallengeUid");
+                DrawValLabel(gc.GhostModel.Validate_CpuKind, "Validate_CpuKind");
+                DrawValLabel(gc.GhostModel.Validate_ExeChecksum, "Validate_ExeChecksum");
+                DrawValLabel(gc.GhostModel.Validate_ExeVersion, "Validate_ExeVersion");
+                DrawValLabel(gc.GhostModel.Validate_ExtraTool_Info, "Validate_ExtraTool_Info");
+                DrawValLabel(gc.GhostModel.Validate_GameMode, "Validate_GameMode");
+                DrawValLabel(gc.GhostModel.Validate_GameModeCustomData, "Validate_GameModeCustomData");
+                DrawValLabel(gc.GhostModel.Validate_OsKind, "Validate_OsKind");
+                DrawValLabel(gc.GhostModel.Validate_ScopeId, "Validate_ScopeId");
+                DrawValLabel(gc.GhostModel.Validate_ScopeType, "Validate_ScopeType");
+                DrawValLabel(gc.GhostModel.Validate_TitleId, "Validate_TitleId");
                 UI::Columns(1);
-                if (UI::Button("Explore Ghost##"+i)) {
-                    ExploreNod("Ghost "+i, gm);
-                }
+                if (UI::Button("Explore Ghost##" + i)) ExploreNod("Ghost " + i, gc.GhostModel);
                 UI::TreePop();
             }
             UI::TreePop();
@@ -526,41 +489,36 @@ class DebugLaunchedPbGhostTab : Tab {
     void DrawInner() override {
         auto mgr = GhostClipsMgr::Get(GetApp());
         if (mgr is null) UI::Text(Icons::ExclamationTriangle + " GhostClipsMgr is null");
-        auto ix = Ghosts_PP::GetLaunchedCpGhostIx(mgr);
-        auto instanceId = Ghosts_PP::GetLaunchedCpGhostInstanceId(mgr);
-        auto pbGhost = Ghosts_PP::GetLaunchedCpGhost(mgr);
         UI::Columns(2);
-        DrawValLabel(ix, "PB Ghost Index");
-        DrawValLabel(Text::Format("%08x", uint(instanceId)), "PB Ghost InstanceId");
-        DrawValLabel(pbGhost !is null, "PB Ghost not null");
+        DrawValLabel(Ghosts_PP::GetLaunchedCpGhostIx(mgr), "PB Ghost Index");
+        DrawValLabel(Text::Format("%08x", uint(Ghosts_PP::GetLaunchedCpGhostInstanceId(mgr))), "PB Ghost InstanceId");
+        DrawValLabel(Ghosts_PP::GetLaunchedCpGhost(mgr) !is null, "PB Ghost not null");
         UI::Columns(1);
     }
 }
 class DGameCtnGhost : RawBufferElem {
-    DGameCtnGhost(RawBufferElem@ el) {
-        if (el.size != 0x330) throw("invalid size for DGameCtnGhost");
-        super(el.ptr, el.size);
-    }
-    DGameCtnGhost(uint64 ptr) {
-        super(ptr, 0x330);
-    }
     DGameCtnGhost(CGameCtnGhost@ nod) {
         if (nod is null) throw("not a CGameCtnGhost");
         super(Dev::ForceCast<uint64>(nod).Get(), 0x330);
     }
-    DGameCtnGhost_CPs@ get_Checkpoints() { return DGameCtnGhost_CPs(this.GetBuffer(O_CTN_GHOST_CHECKPOINTS_BUF, 0x8)); }
-    DGameCtnGhost_PlayerInputs@ get_Inputs() { return DGameCtnGhost_PlayerInputs(this.GetBuffer(O_CTN_GHOST_PLAYER_INPUTS_BUF, 0x18)); }
+    DGameCtnGhost_CPs@ get_Checkpoints() {
+        return DGameCtnGhost_CPs(this.GetBuffer(O_CTN_GHOST_CHECKPOINTS_BUF, 0x8));
+    }
+    DGameCtnGhost_PlayerInputs@ get_Inputs() {
+        return DGameCtnGhost_PlayerInputs(this.GetBuffer(O_CTN_GHOST_PLAYER_INPUTS_BUF, 0x18));
+    }
 }
 class DGameCtnGhost_CP : RawBufferElem {
     DGameCtnGhost_CP(RawBufferElem@ el) {
         if (el.size != 0x8) throw("invalid size for DGameCtnGhost_CP");
         super(el.ptr, el.size);
     }
-    DGameCtnGhost_CP(uint64 ptr) {
-        super(ptr, 0x8);
+    int get_cpIndex() {
+        return (this.GetInt32(0x0));
     }
-    int get_cpIndex() { return (this.GetInt32(0x0)); }
-    int get_cpTime() { return (this.GetInt32(0x4)); }
+    int get_cpTime() {
+        return (this.GetInt32(0x4));
+    }
 }
 class DGameCtnGhost_CPs : RawBuffer {
     DGameCtnGhost_CPs(RawBuffer@ buf) {
@@ -570,41 +528,14 @@ class DGameCtnGhost_CPs : RawBuffer {
         return DGameCtnGhost_CP(this[i]);
     }
 }
-class DGameCtnGhost_InputData_Byte : RawBufferElem {
-    DGameCtnGhost_InputData_Byte(RawBufferElem@ el) {
-        if (el.size != 0x1) throw("invalid size for DGameCtnGhost_InputData_Byte");
-        super(el.ptr, el.size);
-    }
-    DGameCtnGhost_InputData_Byte(uint64 ptr) {
-        super(ptr, 0x1);
-    }
-    uint8 get_v() { return (this.GetUint8(0x0)); }
-}
-class DGameCtnGhost_InputData_Bytes : RawBuffer {
-    DGameCtnGhost_InputData_Bytes(RawBuffer@ buf) {
-        super(buf.ptr, buf.size, buf.structBehindPtr);
-    }
-    DGameCtnGhost_InputData_Byte@ GetByte(uint i) {
-        return DGameCtnGhost_InputData_Byte(this[i]);
-    }
-}
 class DGameCtnGhost_PlayerInput : RawBufferElem {
     DGameCtnGhost_PlayerInput(RawBufferElem@ el) {
         if (el.size != 0x18) throw("invalid size for DGameCtnGhost_PlayerInput");
         super(el.ptr, el.size);
     }
-    DGameCtnGhost_PlayerInput(uint64 ptr) {
-        super(ptr, 0x18);
+    int get_ticks() {
+        return (this.GetInt32(0xC));
     }
-    uint get_u01() { return (this.GetUint32(0x0)); }
-    void set_u01(uint value) { this.SetUint32(0x0, value); }
-    int get_startOffset() { return (this.GetInt32(0x4)); }
-    void set_startOffset(int value) { this.SetInt32(0x4, value); }
-    int get_version() { return (this.GetInt32(0x8)); }
-    void set_version(int value) { this.SetInt32(0x8, value); }
-    int get_ticks() { return (this.GetInt32(0xC)); }
-    void set_ticks(int value) { this.SetInt32(0xC, value); }
-    DGameCtnGhost_PlayerInputData@ get_InputData() { return DGameCtnGhost_PlayerInputData(this.GetUint64(0x10)); }
 }
 class DGameCtnGhost_PlayerInputs : RawBuffer {
     DGameCtnGhost_PlayerInputs(RawBuffer@ buf) {
@@ -615,16 +546,15 @@ class DGameCtnGhost_PlayerInputs : RawBuffer {
     }
 }
 class DGameCtnGhost_PlayerInputData : RawBufferElem {
-    DGameCtnGhost_PlayerInputData(RawBufferElem@ el) {
-        if (el.size != 0x30) throw("invalid size for DGameCtnGhost_PlayerInputData");
-        super(el.ptr, el.size);
+    uint get_BytesLen() {
+        return (this.GetUint32(0x20));
+    }
+    uint64 get_BytesPtr() {
+        return (this.GetUint64(0x18));
     }
     DGameCtnGhost_PlayerInputData(uint64 ptr) {
         super(ptr, 0x30);
     }
-    uint64 get_BytesPtr() { return (this.GetUint64(0x18)); }
-    uint get_BytesLen() { return (this.GetUint32(0x20)); }
-    DGameCtnGhost_InputData_Bytes@ get_Bytes() { return DGameCtnGhost_InputData_Bytes(this.GetBuffer(0x18, 0x1)); }
 }
 class FavoritesTab : PlayersTab {
     FavoritesTab() {
@@ -632,50 +562,36 @@ class FavoritesTab : PlayersTab {
         Name = "Favs";
         startnew(CoroutineFunc(this.InitSoon));
     }
-    void OnMapChange() override {
-        PlayersTab::OnMapChange();
-        if (S_AutoloadFavoritedPlayers)
-            startnew(CoroutineFunc(AutoloadFavoritePlayers));
+    void AutoloadFavoritePlayers() {
+        if (GetApp().RootMap is null) return;
+        sleep(200);
+        if (GetApp().RootMap is null || GetApp().PlaygroundScript is null) return;
+        auto net = GetApp().Network;
+        while (net.ClientManiaAppPlayground is null || net.ClientManiaAppPlayground.UILayers.Length < 10) yield();
+        if (GetApp().RootMap is null) return;
+        Json::Value@[] @favs = {};
+        Cache::GetFavoritesFromNameFilter("", favs);
+        uint nbToLoad = Math::Min(favs.Length, S_AutoloadFavoritedPlayersNb);
+        for (uint i = 0; i < nbToLoad; i++) OnClickFindGhost(Cache::GetLogin(favs[i]['key']));
     }
     void InitSoon() {
         sleep(100);
         while (!Cache::IsInitialized) yield();
         UpdatePlayerFilter();
     }
+    void OnMapChange() override {
+        PlayersTab::OnMapChange();
+        if (S_AutoloadFavoritedPlayers) startnew(CoroutineFunc(AutoloadFavoritePlayers));
+    }
     void UpdatePlayerFilter() override {
-        filteredPlayers.RemoveRange(0, filteredPlayers.Length);
+        filteredPlayers = {};
         Cache::GetFavoritesFromNameFilter(m_PlayerFilter, filteredPlayers);
-    }
-    void OnFavAdded() {
-        UpdatePlayerFilter();
-    }
-    void AutoloadFavoritePlayers() {
-        auto app = GetApp();
-        if (app.RootMap is null) return;
-        sleep(200);
-        if (app.RootMap is null) return;
-        if (app.PlaygroundScript is null) return;
-        auto net = app.Network;
-        while (net.ClientManiaAppPlayground is null) {
-            yield();
-        }
-        while (net.ClientManiaAppPlayground.UILayers.Length < 10) {
-            yield();
-        }
-        if (app.RootMap is null) return;
-        Json::Value@[] @favs = {};
-        Cache::GetFavoritesFromNameFilter("", favs);
-        uint nbToLoad = Math::Min(favs.Length, S_AutoloadFavoritedPlayersNb);
-        for (uint i = 0; i < nbToLoad; i++) {
-            OnClickFindGhost(Cache::GetLogin(favs[i]['key']));
-        }
     }
 }
 class FunctionHookHelper : HookHelper {
-    protected uint64 functionPtr;
-    protected int32 callOffset;
-    protected int32 origCallRelOffset;
-    protected uint64 cavePtr;
+    uint64 cavePtr;
+    uint64 functionPtr;
+    int32  origCallRelOffset;
     FunctionHookHelper(const string&in pattern, uint offset, uint padding, const string&in functionName, Dev::PushRegisters pushRegs = Dev::PushRegisters::SSE, bool findPtrEarly = false) {
         super(pattern, offset, padding, functionName, pushRegs, findPtrEarly);
     }
@@ -683,8 +599,7 @@ class FunctionHookHelper : HookHelper {
         if (hookInfo !is null) return true;
         if (!HookHelper::Apply()) return false;
         log_debug("FunctionHookHelper::Apply for " + functionName);
-        auto caveRelOffset = Dev::ReadInt32(patternPtr + offset + 1);
-        cavePtr = patternPtr + offset + 5 + caveRelOffset;
+        cavePtr = patternPtr + offset + 5 + Dev::ReadInt32(patternPtr + offset + 1);
         origCallRelOffset = Dev::ReadInt32(cavePtr + 1);
         functionPtr = patternPtr + offset + 5 + origCallRelOffset;
         auto newCallRelOffset = int32(functionPtr - cavePtr - 5);
@@ -703,22 +618,17 @@ class FunctionHookHelper : HookHelper {
             return false;
         }
         Dev::Write(cavePtr + 1, origCallRelOffset);
-        if (!HookHelper::Unapply()) return false;
-        return true;
+        return HookHelper::Unapply();
     }
 }
 class FunctionHookHelperAsync : FunctionHookHelper {
+    bool keepLooping    = true;
     bool setAppliedFlag = false;
-    bool setAppliedVal = false;
+    bool setAppliedVal  = false;
     FunctionHookHelperAsync(const string&in pattern, uint offset, uint padding, const string&in functionName, Dev::PushRegisters pushRegs = Dev::PushRegisters::SSE, bool findPtrEarly = false) {
         super(pattern, offset, padding, functionName, pushRegs, findPtrEarly);
         startnew(CoroutineFunc(_InnerLoop));
     }
-    void Stop() {
-        keepLooping = false;
-        Unapply();
-    }
-    bool keepLooping = true;
     protected void _InnerLoop() {
         while (keepLooping) {
             yield();
@@ -731,6 +641,10 @@ class FunctionHookHelperAsync : FunctionHookHelper {
     void SetAppliedSoon(bool v) {
         setAppliedFlag = true;
         setAppliedVal = v;
+    }
+    void Stop() {
+        keepLooping = false;
+        Unapply();
     }
 }
 class GhostBitReader {
@@ -3435,7 +3349,7 @@ void Update_ML_SyncAll() {
 }
 void UpdateDrawLetterboxBars() {
     if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
-    if (lbAnimMgr.Update(IsSpectatingGhost())) nvg_DrawLetterbox(lbAnimMgr.Progress);
+    if (lbAnimMgr.Update(IsSpectatingGhost())) nvg_DrawLetterbox(lbAnimMgr.animOut);
 }
 void UpdateGhostsSetOffsets() {
     warn("DEPRECATED FUNCTION CALLED: UpdateGhostsSetOffsets");
@@ -3716,7 +3630,7 @@ namespace Cache {
             FavoritesArr.InsertLast(j);
         }
         SaveFavoriteToCache(j);
-        g_Favorites.OnFavAdded();
+        g_Favorites.UpdatePlayerFilter();
     }
     string CalcRecId(const string&in wsid, const string&in uid, uint time, uint stamp) {
         return Crypto::MD5(Crypto::MD5(wsid) + Crypto::MD5(uid + tostring(time) + tostring(stamp)));
@@ -3838,7 +3752,7 @@ namespace Cache {
         Favorites.Delete(login);
         j['f'] = false;
         SaveFavoriteToCache(j);
-        g_Favorites.OnFavAdded();
+        g_Favorites.UpdatePlayerFilter();
     }
     void SaveAndProcessRecord(Json::Value@ j) {
         string url = j['replayUrl'];
