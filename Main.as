@@ -1853,7 +1853,11 @@ class SaveGhostsTab : Tab {
         }
         GetApp().Network.ClientManiaAppPlayground.DataFileMgr.Ghost_Upload(HTTP_BASE_URL + "save_ghost/" + fileName, gs, "");
         yield(10);
-        CleanupGhostScript(gs);
+        if (gs !is null) {
+            Dev::SetOffset(gs, 0x20, uint64(0));
+            gs.MwAddRef();
+            gs.MwRelease();
+        }
         Cache::AddSavedGhost(gm, fileName);
     }
     void ShowInputs(CGameCtnGhost@ g, GhostInputsSource source = GhostInputsSource::ClipManager, ClearTask@ devTask = null) {
@@ -2283,7 +2287,7 @@ class UrlTab : Tab {
     }
 }
 void Main() {
-    startnew(CheckMLFeedEnabled);
+    if (!Meta::GetPluginFromID("MLHook").Enabled) NotifyError("MLHook is disabled. Please enable it (toggle it on). Ghosts++ will not work otherwise.");
     trace('ghosts++ checking permissions');
     permissionsOkay = Permissions::ViewRecords() && Permissions::PlayRecords();
     if (!permissionsOkay) {
@@ -2542,15 +2546,6 @@ void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, int startTime) {
     ps.Ghosts_SetStartTime(startTime);
     g_BlockAllGhostsSetTimeNow = true;
 }
-void CheckMLFeedEnabled() {
-    if (!Meta::GetPluginFromID("MLHook").Enabled) NotifyError("MLHook is disabled. Please enable it (toggle it on). Ghosts++ will not work otherwise.");
-}
-void CleanupGhostScript(CGameGhostScript@ gs) {
-    if (gs is null) return;
-    Dev::SetOffset(gs, 0x20, uint64(0));
-    gs.MwAddRef();
-    gs.MwRelease();
-}
 void ClearTaskCoro() {
     while (true) {
         yield();
@@ -2613,7 +2608,13 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
     UI::SameLine();
     DrawUnlockTimelineButton(ps);
     UI::SameLine();
-    DrawGhostOpacityControls();
+    S_GhostOpacityOverrideOnline = UI::Checkbox("Set Ghost Opacity", S_GhostOpacityOverrideOnline);
+    UI::SameLine();
+    UI::PushItemWidth(75);
+    UI::BeginDisabled(!S_GhostOpacityOverrideOnline);
+    S_GhostOpacitySolo = UI::SliderFloat("##ghostopac", S_GhostOpacitySolo, 0, 1);
+    UI::EndDisabled();
+    UI::PopItemWidth();
     bool clickSetOffset = false;
     if (exit) {
         scrubberMgr.SetPlayback();
@@ -2666,16 +2667,6 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         warn("Disabled to prevent cheating with ghost offsets");
     }
     return setProg;
-}
-void DrawGhostOpacityControls(bool compact = false) {
-    S_GhostOpacityOverrideOnline = UI::Checkbox(compact ? "##setghostopac" : "Set Ghost Opacity", S_GhostOpacityOverrideOnline);
-    if (compact) AddSimpleTooltip("Set Ghost Opacity");
-    UI::SameLine();
-    UI::PushItemWidth(75);
-    UI::BeginDisabled(!S_GhostOpacityOverrideOnline);
-    S_GhostOpacitySolo = UI::SliderFloat("##ghostopac", S_GhostOpacitySolo, 0, 1);
-    UI::EndDisabled();
-    UI::PopItemWidth();
 }
 void DrawInputFlag(bool on, const string&in mark) {
     UI::AlignTextToFramePadding();
