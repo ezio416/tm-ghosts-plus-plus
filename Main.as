@@ -1094,7 +1094,6 @@ class SaveGhostsTab : Tab {
         auto mgr = GhostClipsMgr::Get(GetApp());
         auto id = GhostClipsMgr::GetInstanceIdAtIx(mgr, i);
         auto g = mgr.Ghosts[i].GhostModel;
-        Update_ML_SetSpectateID(NadeoServices::LoginToAccountId(g.GhostLogin));
         auto ghostPlayTime = int(ps.Now) - lastSetStartTime;
         if (int(g.RaceTime) < ghostPlayTime) {
             Call_Ghosts_SetStartTime(ps, ps.Now);
@@ -3158,17 +3157,6 @@ Json::Value@ CallMapMonitorApiPath(const string&in path) {
     while (!req.Finished()) { yield(); }
     return Json::Parse(req.String());
 }
-string CGameCtnGhost_GetPrestigeOpts(CGameCtnGhost@ g) {
-    if (g is null) return "";
-    if (!LooksLikeString(g, O_CTNGHOST_PRESTIGE)) return "";
-    return Dev::GetOffsetString(g, O_CTNGHOST_PRESTIGE);
-}
-CSystemPackDesc@ CGameCtnGhost_GetSkin(CGameCtnGhost@ g) {
-    if (!LooksLikePtr(g, O_CTNGHOST_SKINPACKDESC)) return null;
-    auto nod = Dev::GetOffsetNod(g, O_CTNGHOST_SKINPACKDESC);
-    if (nod !is null) return cast<CSystemPackDesc>(nod);
-    return null;
-}
 void CheckAndSetGameVersionSafe() {
     EnsureGameVersionCompatibility();
     if (!GameVersionSafe) {
@@ -3250,17 +3238,8 @@ vec2 ClipPlayer_AdvanceByDelta(CGameCtnMediaClipPlayer@ player, float playbackSp
 float ClipPlayer_GetCurrSeconds(CGameCtnMediaClipPlayer@ player) {
     return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME);
 }
-float ClipPlayer_GetCurrSeconds2(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME2);
-}
-float ClipPlayer_GetCurrSeconds3(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME3);
-}
 float ClipPlayer_GetFrameDelta(CGameCtnMediaClipPlayer@ player) {
     return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_FRAME_DELTA);
-}
-float ClipPlayer_GetFrameDelta2(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_FRAME_DELTA2);
 }
 uint ClipPlayer_GetStartTime(CGameCtnMediaClipPlayer@ player) {
     return Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_START_TIME);
@@ -3273,9 +3252,6 @@ float ClipPlayer_GetTotalTime(CGameCtnMediaClipPlayer@ player) {
 }
 void ClipPlayer_SetCurrSeconds(CGameCtnMediaClipPlayer@ player, float t) {
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
-}
-void ClipPlayer_SetCurrSeconds2(CGameCtnMediaClipPlayer@ player, float t) {
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME2, t);
 }
 void ClipPlayer_SetCurrSeconds3(CGameCtnMediaClipPlayer@ player, float t) {
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, t);
@@ -3310,9 +3286,6 @@ CGameGhostScript@ CreateGhostScript(CGameCtnGhost@ g) {
     Dev::SetOffset(gs, 0x30, uint64(0));
     return gs;
 }
-float CSmArenaRules_GetGhostAlpha(CSmArenaRules@ arenaRules) {
-    return Dev::GetOffsetFloat(arenaRules, O_CSMARENARULES_MAXGHOSTALPHA);
-}
 void CSmArenaRules_SetGhostAlpha(CSmArenaRules@ arenaRules, float maxGhostAlpha) {
     Dev::SetOffset(arenaRules, O_CSMARENARULES_MAXGHOSTALPHA, maxGhostAlpha);
 }
@@ -3342,13 +3315,6 @@ CMwNod@ Dev_GetNodFromPointer(uint64 ptr) {
 #endif
     return Dev_GetArbitraryNodAt(ptr);
 }
-CMwNod@ Dev_GetOffsetNodSafer(CMwNod@ nod, uint16 offset) {
-    uint64 ptr = Dev::GetOffsetUint64(nod, offset);
-    if (ptr > 0 && ptr % 8 == 0) {
-        return Dev::GetOffsetNod(nod, offset);
-    }
-    return null;
-}
 uint64 Dev_GetPointerForNod(CMwNod@ nod) {
     if (nod is null) throw('nod was null');
     auto tmpNod = CMwNod();
@@ -3370,11 +3336,6 @@ bool Dev_PointerLooksBad(uint64 ptr) {
     return false;
 }
 void dev_trace(const string&in msg) { }
-void DisabledButton(const string&in text, const vec2&in size = vec2 ( )) {
-    UI::BeginDisabled();
-    UI::Button(text, size);
-    UI::EndDisabled();
-}
 float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isSpectating, float setProg) {
     auto forcedCamType = ps.UIManager.UIAll.SpectatorForceCameraType;
     UI::BeginDisabled(!isSpectating);
@@ -3445,22 +3406,6 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         startnew(UpdateGhostsSetOffsets);
     }
     return setProg;
-}
-void DrawDebugCircle(vec2 pos, vec2 size, vec4 col = vec4(1, .5, 0, 1)) {
-    nvg::BeginPath();
-    nvg::Ellipse(pos, size.x, size.y);
-    nvg::StrokeColor(col);
-    nvg::Stroke();
-    nvg::FillColor(col * c_half_transparent);
-    nvg::Fill();
-    nvg::ClosePath();
-}
-void DrawDebugRect(vec2 pos, vec2 size, vec4 col = vec4(1, .5, 0, 1)) {
-    nvg::BeginPath();
-    nvg::Rect(pos, size);
-    nvg::StrokeColor(col);
-    nvg::Stroke();
-    nvg::ClosePath();
 }
 void DrawGhostOpacityControls(bool compact = false) {
     S_GhostOpacityOverrideOnline = UI::Checkbox(compact ? "##setghostopac" : "Set Ghost Opacity", S_GhostOpacityOverrideOnline);
@@ -3890,9 +3835,6 @@ string FormatInputSlots(TmInputChange@ c) {
     if (c.ActionSlot0) s += "s0";
     return s;
 }
-CGameCtnGhost@ GetCtnGhost(CGameGhostScript@ ghost) {
-    return cast<CGameCtnGhost>(Dev::GetOffsetNod(ghost, 0x20));
-}
 UI::Font@ GetCurrFont() {
     if (S_FontSize == Font::Std) return g_fontStd;
     if (S_FontSize == Font::Bold) return g_fontBold;
@@ -3900,6 +3842,14 @@ UI::Font@ GetCurrFont() {
     if (S_FontSize == Font::Larger) return g_fontLarger;
     if (S_FontSize == Font::Mono) return g_fontMono;
     return g_fontStd;
+}
+float GetCurrFontSize() {
+    if (S_FontSize == Font::Std) return 16.;
+    if (S_FontSize == Font::Bold) return 16.;
+    if (S_FontSize == Font::Large) return 20.;
+    if (S_FontSize == Font::Larger) return 26.;
+    if (S_FontSize == Font::Mono) return 16.;
+    return 16.;
 }
 uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
     if (ps is null) return 0x0FF00000;
@@ -3911,14 +3861,6 @@ uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
         return 0x0FF00000;
     }
     return instId;
-}
-float GetCurrFontSize() {
-    if (S_FontSize == Font::Std) return 16.;
-    if (S_FontSize == Font::Bold) return 16.;
-    if (S_FontSize == Font::Large) return 20.;
-    if (S_FontSize == Font::Larger) return 26.;
-    if (S_FontSize == Font::Mono) return 16.;
-    return 16.;
 }
 CGameScriptMapSpawn@ GetDefaultMapSpawn(CSmArenaRulesMode@ ps) {
     bool spawnIsMultilap = false;
@@ -4114,9 +4056,6 @@ void InitGP() {
 bool IsBackToMenuRequested(CGameManiaPlanet@ app) {
     return Dev::GetOffsetUint32(app, O_GAMECTNAPP_BACKTOMENUCALLED) > 0;
 }
-bool IsGameVersionSafe_GhostsPP() {
-    return GameVersionSafe;
-}
 bool IsGhostLoaded(Json::Value@ j) {
     int time = int(j['time']);
     auto mgr = GhostClipsMgr::Get(GetApp());
@@ -4289,23 +4228,12 @@ bool MatchFilter(const string&in filter, const string&in text) {
 double MaxD(double a, double b) {
     return a > b ? a : b;
 }
-bool MDisabledButton(bool disabled, const string&in text, const vec2&in size = vec2 ( )) {
-    if (disabled) {
-        DisabledButton(text, size);
-        return false;
-    } else {
-        return UI::Button(text, size);
-    }
-}
 void ML_PG_Callback(ref@ r) {
     if (scrubberMgr is null) return;
     if (GetApp().CurrentPlayground is null) return;
     GPSScrubbing::Update();
     if (GetApp().PlaygroundScript is null) return;
     scrubberMgr.Update();
-}
-int64 MostRecentGhostTimeMax() {
-    return 60 + (lastLoadedGhostRaceTime > lastSpectatedGhostRaceTime ? lastLoadedGhostRaceTime : lastSpectatedGhostRaceTime);
 }
 uint Network_GetPlaygroundTime() {
     auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
@@ -4373,22 +4301,6 @@ void OnUpdatedGpsScrubbingSetting() {
 void OverrideGameSafetyCheck_GhostsPP(bool safe = true) {
     GameVersionSafe = safe;
 }
-Net::HttpRequest@ PluginGetRequest(const string&in url) {
-    auto r = PluginRequest(url);
-    r.Method = Net::HttpMethod::Get;
-    return r;
-}
-Net::HttpRequest@ PluginPostRequest(const string&in url) {
-    auto r = PluginRequest(url);
-    r.Method = Net::HttpMethod::Post;
-    return r;
-}
-Net::HttpRequest@ PluginRequest(const string&in url) {
-    Net::HttpRequest@ r = Net::HttpRequest();
-    r.Url = url;
-    r.Headers['User-Agent'] = "TM_Plugin:" + Meta::ExecutingPlugin().Name + " / contact=@XertroV,m@xk.io / client_version=" + Meta::ExecutingPlugin().Version;
-    return r;
-}
 void RegisterUnhookFunction(UnapplyHookFn@ fn) {
     if (fn is null) throw("null fn passted to reg unhook fn");
     unapplyHookFns.InsertLast(fn);
@@ -4412,15 +4324,6 @@ void RenderLoadingGhostsMsg() {
     nvg::FontSize(fs);
     nvg::TextAlign(nvg::Align::Center | nvg::Align::Middle);
     DrawTextWithStroke(pos, _loadingStr, vec4(1), fs / 10.);
-}
-string ReplayPathWithSuffix(const string&in route, uint suffixCount) {
-    string path = route;
-    if (!path.StartsWith("/")) path = "/" + path;
-    path = IO::FromUserGameFolder("Replays" + path);
-    if (suffixCount > 0) {
-        path += "_" + Text::Format("%02d", suffixCount);
-    }
-    return path;
 }
 bool RetryGetStatus(uint delay) {
     trace('retrying GetStatusFromOpenplanet in ' + delay + ' ms');
@@ -4587,7 +4490,6 @@ void Update_ML_SetGhostUnloaded(const string&in wsid) {
     if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
     MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, {"SetGhostUnloaded", wsid});
 }
-void Update_ML_SetSpectateID(const string&in wsid) { }
 void Update_ML_SyncAll() {
     ghostWsidsLoaded.DeleteAll();
     auto mgr = GhostClipsMgr::Get(GetApp());
@@ -5071,15 +4973,6 @@ namespace Cache {
             NotifyWarning("Ghost not in cache.");
         }
     }
-    void LoadGhostsForWsids(string[]@ wsids, const string&in uid) {
-        for (uint i = 0; i < wsids.Length; i++) {
-            Update_ML_SetGhostLoading(wsids[i]);
-        }
-        Core::LoadGhostOfPlayers(wsids, uid);
-        for (uint i = 0; i < wsids.Length; i++) {
-            Update_ML_SetGhostLoaded(wsids[i]);
-        }
-    }
     Json::Value@ GetGhost(const string&in key) {
         int ix = int(Ghosts[key]);
         return GhostsArr[ix];
@@ -5143,17 +5036,6 @@ namespace CameraPolish {
     }
 }
 namespace Core {
-    CNadeoServicesMap@ GetMapFromUid(const string&in mapUid) {
-        auto app = cast<CGameManiaPlanet>(GetApp());
-        auto userId = app.MenuManager.MenuCustom_CurrentManiaApp.UserMgr.Users[0].Id;
-        auto resp = app.MenuManager.MenuCustom_CurrentManiaApp.DataFileMgr.Map_NadeoServices_GetFromUid(userId, mapUid);
-        WaitAndClearTaskLater(resp, app.MenuManager.MenuCustom_CurrentManiaApp.DataFileMgr);
-        if (resp.HasFailed || !resp.HasSucceeded) {
-            log_warn('GetMapFromUid failed: ' + resp.ErrorCode + ", " + resp.ErrorType + ", " + resp.ErrorDescription);
-            return null;
-        }
-        return resp.Map;
-    }
     array<CMapRecord@>@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUid) {
         auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
         auto scoreMgr = ps.ScoreMgr;
@@ -5226,22 +5108,6 @@ namespace Core {
         auto instId = gm.Ghost_Add(task.Ghost, S_UseGhostLayer);
         print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
         LoadingGhosts_GhostDone(1);
-    }
-    void LoadGhost_Replay(const string&in filename, bool onlyFirst = false) {
-        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        auto dfm = ps.DataFileMgr;
-        auto gm = ps.GhostMgr;
-        auto task = dfm.Replay_Load(filename);
-        WaitAndClearTaskLater(task, dfm);
-        if (task.HasFailed || !task.HasSucceeded) {
-            log_warn('Replay_Load failed: ' + task.ErrorCode + ", " + task.ErrorType + ", " + task.ErrorDescription);
-            return;
-        }
-        for (uint i = 0; i < task.Ghosts.Length; i++) {
-            auto instId = gm.Ghost_Add(task.Ghosts[i], S_UseGhostLayer);
-            print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
-            if (onlyFirst) break;
-        }
     }
 }
 namespace EngineSounds {
@@ -5327,24 +5193,6 @@ namespace GhostClipsMgr {
             maxTime = Math::Max(mgr.Ghosts[i].GhostModel.RaceTime, maxTime);
         }
         return maxTime;
-    }
-    NGameGhostClips_SClipPlayerGhost@ Find(NGameGhostClips_SMgr@ mgr, uint32 entUid) {
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-            auto @pghost = mgr.Ghosts[i];
-            if (Dev::GetOffsetUint32(pghost, 0x0) == entUid) {
-                return pghost;
-            }
-        }
-        return null;
-    }
-    NGameGhostClips_SClipPlayerGhost@ Find(NGameGhostClips_SMgr@ mgr, const string&in loginOrName) {
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-            auto @pghost = mgr.Ghosts[i];
-            if (pghost.GhostModel.GhostLogin == loginOrName || pghost.GhostModel.GhostNickname == loginOrName) {
-                return pghost;
-            }
-        }
-        return null;
     }
     uint GetInstanceIdAtIx(NGameGhostClips_SMgr@ mgr, uint ix) {
         if (mgr is null) return uint(-1);
@@ -5698,14 +5546,6 @@ namespace GPSScrubbing {
         }
         return false;
     }
-    uint GetVehicleVisId(CGameCtnMediaBlockEntity@ block) {
-        throw('unused');
-        uint64 ptr = Dev::GetOffsetUint64(block, 0x158);
-        if (ptr == 0) return 0x0FF00000;
-        if (ptr % 8 != 0) return 0x0FF00000;
-        if (Dev_PointerLooksBad(ptr)) return 0x0FF00000;
-        return Dev::ReadUInt32(ptr + 0x4);
-    }
     float _debugSetTimeTo = 10.0;
     bool _debugKeepRequestingSetTime = false;
     void DrawScrubber() {
@@ -5750,37 +5590,6 @@ namespace GPSScrubbing {
             ClipPlayer_SetStartTime(clipPlayer, newStartTime);
             GPSScrubbing::RequestSetClipPlayerTime(setProg / 1000.0);
         }
-    }
-    void Draw_Debug_GpsScrubber(CGameCtnMediaClipPlayer@ clipPlayer) {
-        if (UI::Begin("GPS Scrubber", UI::WindowFlags::NoCollapse | UI::WindowFlags::AlwaysAutoResize)) {
-            UI::Text("-- GPS SCRUBBER WOULD BE ACTIVE --");
-            UI::Text("Active: " + (Active ? "Yes" : "No"));
-            UI::Text("_clipTimeToSet: " + _clipTimeToSet);
-            UI::Text("_hasClipTimeToSet: " + _hasClipTimeToSet);
-            UI::Text("Duration: " + ActiveClipDuration + " s");
-            UI::Text("_lastScrub_t" + _lastScrub_t);
-            UI::Text("_lastScrub_max" + _lastScrub_max);
-            if (clipPlayer is null) {
-                UI::Text("No clip player");
-            } else {
-                UI::Text(_debug_AfterUpdateMTClipCurrTime_ClipDebug);
-                UI::Text(Text::Join(GetGhostClipPlayerDebugValues(clipPlayer), " "));
-                _debugSetTimeTo = UI::InputFloat("Set time to", _debugSetTimeTo, 0.25);
-                _debugSetTimeTo = Math::Clamp(_debugSetTimeTo, 0.0, ActiveClipDuration);
-                UI::Text("_clipTimeToSet: " + _clipTimeToSet);
-                UI::Text("_hasClipTimeToSet: " + _hasClipTimeToSet);
-                if (UI::Button("Set time")) {
-                    RequestSetClipPlayerTime(_debugSetTimeTo);
-                }
-                UI::SameLine();
-                _debugKeepRequestingSetTime = UI::Checkbox("Auto-set time", _debugKeepRequestingSetTime);
-                if (_debugKeepRequestingSetTime) {
-                    RequestSetClipPlayerTime(_debugSetTimeTo);
-                }
-                UI::Text(Text::Join(GetGhostClipPlayerDebugValues(clipPlayer), " "));
-            }
-        }
-        UI::End();
     }
     void Update() { }
 }
@@ -5869,9 +5678,6 @@ namespace KinematicsControl {
     }
 }
 namespace Live {
-    Json::Value@ GetTotdByMonth(uint length = 100, uint offset = 0) {
-        return CallLiveApiPath("/api/token/campaign/month?" + LengthAndOffset(length, offset));
-    }
     Json::Value@ GetMapRecords(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length=5, uint offset=0) {
         string qParams = onlyWorld ? "?onlyWorld=true" : "";
         if (onlyWorld) qParams += "&" + LengthAndOffset(length, offset);
@@ -5883,23 +5689,8 @@ namespace Live {
     }
 }
 namespace MapMonitor {
-    Json::Value@ GetNbPlayersForMap(const string&in mapUid) {
-        return CallMapMonitorApiPath('/map/' + mapUid + '/nb_players/refresh');
-    }
     Json::Value@ GetMapLbSurround(const string&in mapUid, int score) {
         return CallMapMonitorApiPath('/map/' + mapUid + '/' + score + '/refresh');
-    }
-}
-namespace MathX {
-    float Clamp(float value, float min, float max) {
-        if (value < min) return min;
-        if (value > max) return max;
-        return value;
-    }
-    int Clamp(int value, int min, int max) {
-        if (value < min) return min;
-        if (value > max) return max;
-        return value;
     }
 }
 namespace NodPtrs {
