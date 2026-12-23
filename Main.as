@@ -11,9 +11,7 @@ const uint16   O_APP_GAMECAM                 = GetOffset("CGameCtnApp", "GameSce
 const uint16   O_CSMARENARULES_MAXGHOSTALPHA = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
 const uint16   O_GAMECTNAPP_BACKTOMENUCALLED = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
 const string   PluginName                    = Meta::ExecutingPlugin().Name;
-const string   SetFocusedRecord_PageUID      = "SetFocusedRecord";
 const int      TABLE_FLAGS                   = UI::TableFlags::SizingStretchProp | UI::TableFlags::RowBg;
-const uint     UNLOCK_TIMER_AMOUNT           = 0x2000000;
 [Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                                                                                                      bool               S_ScrubberWhenUIOff               = true;
 [Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                                                                                                                 bool               S_ScrubberWhenOverlayOff          = true;
 [Setting category="Scrubber Size / Pos" name="Center Scrubber (X axis; \\$f80Overrides X Position\\$z)"]                                                                                              bool               S_ScrubberCenterX                 = true;
@@ -2996,7 +2994,7 @@ bool IsSpectatingGhost(CGamePlaygroundScript@ ps = null) {
     return ps.UIManager is null ? false : ps.UIManager.UIAll.ForceSpectator;
 }
 bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
-    return ps is null ? false : ps.Now >= UNLOCK_TIMER_AMOUNT;
+    return ps is null ? false : ps.Now >= 0x2000000;
 }
 void LoadGhostAsync(ref@ r) {
     auto args = cast<string[]>(r);
@@ -3276,10 +3274,10 @@ void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
     if (ps is null || cp is null || GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
     auto ghostTime = ps.Now - Math::Max(0, lastSetStartTime);
-    uint newNow = ps.Now + UNLOCK_TIMER_AMOUNT;
+    uint newNow = ps.Now + 0x2000000;
     Dev::SetOffset(cp, GetOffset("CSmArenaClient", "PredictionSmooth") + 0x14, newNow);
     if (int(ps.StartTime) >= 0) {
-        if (ps.StartTime < UNLOCK_TIMER_AMOUNT) ps.StartTime += UNLOCK_TIMER_AMOUNT;
+        if (ps.StartTime < 0x2000000) ps.StartTime += 0x2000000;
         setGhostStartTimeNextFrame = newNow - ghostTime;
         startnew(SetGhostStartTimeNextFrameAfterUnlock);
     }
@@ -3300,16 +3298,16 @@ void UnpauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
 void Update_ML_SetGhostLoaded(const string&in wsid) {
     if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
     ghostWsidsLoaded[wsid] = true;
-    MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, { "SetGhostLoaded", wsid });
+    MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", { "SetGhostLoaded", wsid });
 }
 void Update_ML_SetGhostLoading(const string&in wsid) {
     if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
     ghostWsidsLoading[wsid] = true;
-    MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, { "SetGhostLoading", wsid });
+    MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", { "SetGhostLoading", wsid });
 }
 void Update_ML_SetGhostUnloaded(const string&in wsid) {
     if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
-    MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, {"SetGhostUnloaded", wsid});
+    MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", {"SetGhostUnloaded", wsid});
 }
 void Update_ML_SyncAll() {
     ghostWsidsLoaded.DeleteAll();
