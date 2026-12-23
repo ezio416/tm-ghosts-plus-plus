@@ -40,6 +40,10 @@ const string   PluginName                             = Meta::ExecutingPlugin().
 const uint     PORT                                   = 29907;
 const string   HTTP_BASE_URL                          = "http://" + HOSTNAME + ":" + PORT + "/";
 const bool     S_HideSetOffset                        = true;
+const uint16   Set338P1Offset                         = 3;
+const uint16   Set338P2Offset                         = 4;
+const string   Set338Pattern1                         = "03 00 00 F3 0F 11 91 ?? 03 00 00 76";
+const string   Set338Pattern2                         = "CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3";
 const string   SetFocusedRecord_PageUID               = "SetFocusedRecord";
 const uint     SpecialUserProfileOffset               = 0x28;
 const string   SETFOCUSEDRECORD_SCRIPT_TXT            = ' #Const C_PageUID "SetFocusedRecord"\n #Include "TextLib" as TL\n #Const C_RecordStatus_Loading 0\n #Const C_RecordStatus_Loaded 1\n #Const C_RecordStatus_Followed 2\nVoid MLHookLog(Text _Msg) {\n    SendCustomEvent("MLHook_LogMe_" ^ C_PageUID, [_Msg]);\n}\nVoid CheckIncoming() {\n    declare Text[][] MLHook_Inbound_SetFocusedRecord for ClientUI = [];\n    foreach (Event in MLHook_Inbound_SetFocusedRecord) {\n        MLHookLog("Inbound: " ^ TL::Join(", ", Event));\n        if (Event.count < 2) continue;\n        if (Event[0] == "SetSpectating") {\n            declare Text TMGame_Record_SpectatorTargetAccountId for ClientUI = "";\n            TMGame_Record_SpectatorTargetAccountId = Event[1];\n        } else if (Event[0] == "SetGhostLoading") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus[Event[1]] = C_RecordStatus_Loading;\n            TMGame_Record_RecordsStatusUpdate += 1;\n        } else if (Event[0] == "SetGhostLoaded") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus[Event[1]] = C_RecordStatus_Loaded;\n            TMGame_Record_RecordsStatusUpdate += 1;\n        } else if (Event[0] == "SetGhostUnloaded") {\n            declare Integer[Text] TMGame_Record_RecordsStatus for ClientUI = [];\n            declare Integer TMGame_Record_RecordsStatusUpdate for ClientUI = 0;\n            TMGame_Record_RecordsStatus.removekey(Event[1]);\n            TMGame_Record_RecordsStatusUpdate += 1;\n        }\n    }\n    MLHook_Inbound_SetFocusedRecord = [];\n}\nmain() {\n    declare Boolean ShouldRun = TL::EndsWith("_Local", Playground.ServerInfo.ModeName);\n    while (ShouldRun) {\n        CheckIncoming();\n        yield;\n    }\n}\n// declare Text TMGame_Record_SpectatorTargetAccountId for ClientUI = "";\n';
@@ -187,6 +191,8 @@ string                  TmGameVersion;
 ToggleHook              toggleHook;
 UnapplyHookFn@[]        unapplyHookFns;
 dictionary              warnTracker;
+MemPatcher MP_Set338Pattern1 = MemPatcher(Set338Pattern1, { Set338P1Offset }, { "90 90 90 90 90 90 90 90" });
+MemPatcher MP_Set338Pattern2 = MemPatcher(Set338Pattern2, { Set338P2Offset }, { "90 90 90 90 90 90 90 90" });
 string get_CurrentMap() {
     auto map = GetApp().RootMap;
     return map is null ? "" : map.MapInfo.MapUid;
@@ -1971,7 +1977,8 @@ class ScrubberMgr {
         ForceUnpause();
         SetProgress(-1);
         DoUnpause();
-        NoFlashCar::IsApplied = false;
+        MP_Set338Pattern1.Unapply();
+        MP_Set338Pattern2.Unapply();
         kinematicsControlPatch.Unapply();
         CameraPolish::Hook_CameraUpdatePos.Unapply();
     }
@@ -2060,7 +2067,13 @@ class ScrubberMgr {
             if (currDur > 0) SetKinematicsTime(app, currDur);
         }
         CameraPolish::Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
-        NoFlashCar::IsApplied = pauseAt > 50.0 && (IsPaused || !unpausedFlag);
+        if (pauseAt > 50.0 && (IsPaused || !unpausedFlag)) {
+            MP_Set338Pattern1.Apply();
+            MP_Set338Pattern2.Apply();
+        } else {
+            MP_Set338Pattern1.Unapply();
+            MP_Set338Pattern2.Unapply();
+        }
         if (IsPaused || isScrubbing) Call_Ghosts_SetStartTime(ps, newStartTime);
         else if (!unpausedFlag && !isScrubbing && IsCustPlayback) {
             auto td = GhostClipsMgr::AdvanceClipPlayersByDelta(GhostClipsMgr::Get(app), playbackSpeed);
@@ -2307,7 +2320,8 @@ void Main() {
     Meta::StartWithRunContext(Meta::RunContext::AfterMainLoop, ForceGhostAlphaLoop);
 }
 void OnDestroyed() {
-    NoFlashCar::IsApplied = false;
+    MP_Set338Pattern1.Unapply();
+    MP_Set338Pattern2.Unapply();
     kinematicsControlPatch.Unapply();
     CameraPolish::Hook_CameraUpdatePos.Stop();
     Unload();
@@ -4368,26 +4382,6 @@ namespace NodPtrs {
         if (g_TmpPtrSpace > 0) {
             Dev::Free(g_TmpPtrSpace);
             g_TmpPtrSpace = 0;
-        }
-    }
-}
-namespace NoFlashCar {
-    const uint16 Set338P1Offset = 3;
-    const uint16 Set338P2Offset = 4;
-    const string Set338Pattern1 = "03 00 00 F3 0F 11 91 ?? 03 00 00 76";
-    const string Set338Pattern2 = "CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3";
-    MemPatcher MP_Set338Pattern1 = MemPatcher(Set338Pattern1, { Set338P1Offset }, { "90 90 90 90 90 90 90 90" });
-    MemPatcher MP_Set338Pattern2 = MemPatcher(Set338Pattern2, { Set338P2Offset }, { "90 90 90 90 90 90 90 90" });
-    bool get_IsApplied() {
-        return MP_Set338Pattern1.applied && MP_Set338Pattern2.applied;
-    }
-    void set_IsApplied(bool value) {
-        if (value) {
-            MP_Set338Pattern1.Apply();
-            MP_Set338Pattern2.Apply();
-        } else {
-            MP_Set338Pattern1.Unapply();
-            MP_Set338Pattern2.Unapply();
         }
     }
 }
