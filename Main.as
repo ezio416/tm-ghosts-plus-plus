@@ -4163,12 +4163,10 @@ HttpResponse@ RouteRequests(const string&in type, const string&in route, diction
     return _404_Response;
 }
 string ScrubCameraModeIcon(int forcedCamType) {
-    if (forcedCamType == 0) return Icons::VideoCamera;
-    if (forcedCamType == 2) return Icons::Arrows;
-    return Icons::Camera;
+    return forcedCamType == 0 ? Icons::VideoCamera : forcedCamType == 2 ? Icons::Arrows : Icons::Camera;
 }
 void SendEvent_TMGame_Record_Spectate(const string&in wsid) {
-    MLHook::Queue_PG_SendCustomEvent("TMGame_Record_Spectate", {wsid});
+    MLHook::Queue_PG_SendCustomEvent("TMGame_Record_Spectate", { wsid });
 }
 void SendEvent_TMGame_Record_Spectate_None() {
     SendEvent_TMGame_Record_Spectate("");
@@ -4177,8 +4175,7 @@ void SendEvent_TMGame_Record_Toggle(const string&in wsid) {
     MLHook::Queue_SH_SendCustomEvent("TMGame_Record_ToggleGhost", {wsid});
 }
 void SetCurrentGhostValues() {
-    auto app = cast<CTrackMania>(GetApp());
-    auto ps = cast<CSmArenaRulesMode>(app.PlaygroundScript);
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null) return;
     trace('Setting current ghost values (if non null)');
     auto mgr = GhostClipsMgr::Get(GetApp());
@@ -4195,8 +4192,7 @@ void SetCurrentGhostValues() {
     }
 }
 void SetDrivableCamFlag(CGameTerminal@ gt, bool canDrive) {
-    if (gt is null) return;
-    Dev::SetOffset(gt, GetOffset(gt, "GUIPlayer") + 0x40, canDrive ? 0x0 : 0x1);
+    if (gt !is null) Dev::SetOffset(gt, GetOffset(gt, "GUIPlayer") + 0x40, canDrive ? 0x0 : 0x1);
 }
 void SetGhostClipPlayerPaused(CGameCtnMediaClipPlayer@ player, float timestamp) {
     if (player is null) return;
@@ -4226,8 +4222,7 @@ void SetGhostStartTimeToMatchPlayer() {
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
     if (ps is null || cp is null || cp.Players.Length == 0) return;
     auto p = cast<CSmPlayer>(cp.Players[0]);
-    if (p is null) return;
-    Call_Ghosts_SetStartTime(ps, -1);
+    if (p !is null) Call_Ghosts_SetStartTime(ps, -1);
 }
 void SetupIntercepts() {
     Dev::InterceptProc("CSmArenaRulesMode", "Ghosts_SetStartTime", _Ghosts_SetStartTime);
@@ -4263,36 +4258,28 @@ void TextATFP(const string&in text) {
 }
 void TryReadingGhostClipsMgrOffset() {
     if (GhostClipsMgrOffset != 0) return;
-    auto gcMgrClsId = Reflection::GetType("NGameGhostClips_SMgr").ID;
-    auto desc = FindManager(gcMgrClsId);
-    if (desc is null) return;
-    GhostClipsMgrOffset = desc.Offset;
+    auto desc = FindManager(Reflection::GetType("NGameGhostClips_SMgr").ID);
+    if (desc !is null) GhostClipsMgrOffset = desc.Offset;
 }
 void Unload() {
-    if (GameVersionSafe) {
-        trace('unloading ghosts++ #1 paused');
-        if (scrubberMgr !is null)
-            scrubberMgr.ResetAll();
-        trace('unloading ghosts++ #2 mlhook');
-        MLHook::UnregisterMLHooksAndRemoveInjectedML();
-        trace('unloading ghosts++ #3 done');
-        EngineSounds::Unapply();
-        CheckUnhookAllRegisteredHooks();
-    }
+    if (!GameVersionSafe) return;
+    trace('unloading ghosts++ #1 paused');
+    if (scrubberMgr !is null) scrubberMgr.ResetAll();
+    trace('unloading ghosts++ #2 mlhook');
+    MLHook::UnregisterMLHooksAndRemoveInjectedML();
+    trace('unloading ghosts++ #3 done');
+    EngineSounds::Unapply();
+    CheckUnhookAllRegisteredHooks();
 }
 void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
     if (IsTimerUnlocked(ps)) return;
-    auto app = GetApp();
-    auto cp = cast<CSmArenaClient>(app.CurrentPlayground);
-    if (ps is null || cp is null) return;
-    if (app.Editor !is null || app.PlaygroundScript is null) return;
+    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
+    if (ps is null || cp is null || GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
     auto ghostTime = ps.Now - Math::Max(0, lastSetStartTime);
     uint newNow = ps.Now + UNLOCK_TIMER_AMOUNT;
     Dev::SetOffset(cp, GetOffset(cp, "PredictionSmooth") + 0x14, newNow);
     if (int(ps.StartTime) >= 0) {
-        if (ps.StartTime < UNLOCK_TIMER_AMOUNT) {
-            ps.StartTime += UNLOCK_TIMER_AMOUNT;
-        }
+        if (ps.StartTime < UNLOCK_TIMER_AMOUNT) ps.StartTime += UNLOCK_TIMER_AMOUNT;
         setGhostStartTimeNextFrame = newNow - ghostTime;
         startnew(SetGhostStartTimeNextFrameAfterUnlock);
     }
@@ -4300,12 +4287,12 @@ void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
 void Update_ML_SetGhostLoaded(const string&in wsid) {
     if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
     ghostWsidsLoaded[wsid] = true;
-    MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, {"SetGhostLoaded", wsid});
+    MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, { "SetGhostLoaded", wsid });
 }
 void Update_ML_SetGhostLoading(const string&in wsid) {
     if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
     ghostWsidsLoading[wsid] = true;
-    MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, {"SetGhostLoading", wsid});
+    MLHook::Queue_MessageManialinkPlayground(SetFocusedRecord_PageUID, { "SetGhostLoading", wsid });
 }
 void Update_ML_SetGhostUnloaded(const string&in wsid) {
     if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
@@ -4317,35 +4304,23 @@ void Update_ML_SyncAll() {
     if (mgr is null) return;
     for (uint i = 0; i < mgr.Ghosts.Length; i++) {
         auto g = mgr.Ghosts[i].GhostModel;
-        if (g.GhostNickname.StartsWith("$")) continue;
-        auto wsid = NadeoServices::LoginToAccountId(g.GhostLogin);
-        ghostWsidsLoaded[wsid] = true;
+        if (!g.GhostNickname.StartsWith("$")) ghostWsidsLoaded[NadeoServices::LoginToAccountId(g.GhostLogin)] = true;
     }
     auto wsids = ghostWsidsLoaded.GetKeys();
-    for (uint i = 0; i < wsids.Length; i++) {
-        Update_ML_SetGhostLoaded(wsids[i]);
-    }
+    for (uint i = 0; i < wsids.Length; i++) Update_ML_SetGhostLoaded(wsids[i]);
 }
 void UpdateDrawLetterboxBars() {
     if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
-    if (lbAnimMgr.Update(IsSpectatingGhost())) {
-        nvg_DrawLetterbox(lbAnimMgr.Progress);
-    }
+    if (lbAnimMgr.Update(IsSpectatingGhost())) nvg_DrawLetterbox(lbAnimMgr.Progress);
 }
 void UpdateGhostsSetOffsets() {
     warn("DEPRECATED FUNCTION CALLED: UpdateGhostsSetOffsets");
     warn("Disabled to prevent cheating with ghost offsets");
 }
 double UpdateMaxScrubberTime(CSmArenaRulesMode@ ps = null, bool resetBeforeUpdate = false) {
-    if (resetBeforeUpdate) {
-        maxTime = 0.0;
-    }
-    maxTime = Math::Max(maxTime, lastSpectatedGhostRaceTime + 60);
-    maxTime = Math::Max(maxTime, lastLoadedGhostRaceTime + 60);
+    maxTime = resetBeforeUpdate ? 0.0 : Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
     maxTimePre = maxTime;
-    if (ps !is null) {
-        if (IsSpectatingGhost()) UnlockPlaygroundTimer(ps);
-    }
+    if (ps !is null && IsSpectatingGhost()) UnlockPlaygroundTimer(ps);
     return maxTime;
 }
 void WaitAndClearTaskLater(CWebServicesTaskResult@ task, CMwNod@ owner) {
@@ -4355,50 +4330,34 @@ void WaitAndClearTaskLater(CWebServicesTaskResult@ task, CMwNod@ owner) {
 void warn_every_60_s(const string&in msg) {
     if (warnTracker is null) return;
     if (warnTracker.Exists(msg)) {
-        uint lastWarn = uint(warnTracker[msg]);
-        if (Time::Now - lastWarn < 60000) return;
-    } else {
-        NotifyWarning(msg);
-    }
+        if (Time::Now - uint(warnTracker[msg]) < 60000) return;
+    } else NotifyWarning(msg);
     warnTracker[msg] = Time::Now;
     warn(msg);
 }
 void WarnBadGameVersion() {
-    NotifyWarning(
-        "This plugin has not been verified to work properly with this game version (" + TmGameVersion + "), "
-        "therefore it's currently disabled.\n\nThere's nothing you need to do - checking new game updates is a "
-        "manual process done by the developer that avoids crashing your game.\n\nTo use the plugin anyway, "
-        "check the last tab of its settings.",
-        20000
-    );
+    NotifyWarning("This plugin has not been verified to work properly with this game version (" + TmGameVersion + "), therefore it's currently disabled.\n\nThere's nothing you need to do - checking new game updates is a manual process done by the developer that avoids crashing your game.\n\nTo use the plugin anyway, check the last tab of its settings.", 20000);
 }
 void WatchAndRemoveFadeOut() {
     auto app = GetApp();
     while (true) {
-        yield();
-        while (app.PlaygroundScript is null) yield();
-        while (app.Network.ClientManiaAppPlayground is null || app.Network.ClientManiaAppPlayground.UILayers.Length < 5) yield();
+        do yield();
+        while (app.PlaygroundScript is null || app.Network.ClientManiaAppPlayground is null || app.Network.ClientManiaAppPlayground.UILayers.Length < 5);
         sleep(1000);
         if (app.Network.ClientManiaAppPlayground is null) continue;
         for (uint i = 0; i < app.Network.ClientManiaAppPlayground.UILayers.Length; i++) {
-            auto layer = app.Network.ClientManiaAppPlayground.UILayers[i];
-            auto qf = cast<CGameManialinkQuad>(layer.LocalPage.GetFirstChild("quad-fade"));
-            if (qf !is null) {
-                qf.Size = vec2(0, 0);
-            }
+            auto qf = cast<CGameManialinkQuad>(app.Network.ClientManiaAppPlayground.UILayers[i].LocalPage.GetFirstChild("quad-fade"));
+            if (qf !is null) qf.Size = vec2(0, 0);
         }
         string uid = app.RootMap.EdChallengeId;
         while (app.RootMap !is null && uid == app.RootMap.EdChallengeId) yield();
     }
 }
 bool Within(vec2&in pos, vec4&in rect) {
-    return pos.x >= rect.x && pos.x < (rect.x + rect.z)
-        && pos.y >= rect.y && pos.y < (rect.y + rect.w);
+    return pos.x >= rect.x && pos.x < (rect.x + rect.z) && pos.y >= rect.y && pos.y < (rect.y + rect.w);
 }
 bool _CGSHPI_CloseInGameMenu(CMwStack&in stack) {
-    auto result = CGameScriptHandlerPlaygroundInterface::EInGameMenuResult(stack.CurrentEnum(0));
-    bool isExiting = result == CGameScriptHandlerPlaygroundInterface::EInGameMenuResult::Quit;
-    if (isExiting && scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
+    if (stack.CurrentEnum(0) == int(CGameScriptHandlerPlaygroundInterface::EInGameMenuResult::Quit) && scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
         scrubberMgr.ResetAll();
         log_trace("Reset paused scrubber due to exit map");
     }
@@ -4458,9 +4417,7 @@ bool _Ghosts_SetStartTime(CMwStack&in stack, CMwNod@ nod) {
             warn("blocking ghost SetStartTime Now" + (isNearlyNow ? "-1" : ""));
             lastBlockedSetStartTimeNow = Time::Now;
             return false;
-        } else {
-            dev_trace("ghost SetStartTime not Now: " + ghostStartTime + " / " + ps.Now);
-        }
+        } else dev_trace("ghost SetStartTime not Now: " + ghostStartTime + " / " + ps.Now);
     }
     if (g_BlockNextGhostsSetTimeAny && Time::Now > allowSetStartTimeNow_BeforeEq) {
         warn("blocking ghost SetStartTime any: " + ghostStartTime);
@@ -4494,18 +4451,13 @@ bool _SpawnPlayer(CMwStack&in stack, CMwNod@ nod) {
     return true;
 }
 bool _Spectator_SetForcedTarget_Clear(CMwStack&in stack) {
-    if (g_BlockNextClearForcedTarget) {
-        warn("Blocking clear forced target");
-        g_BlockNextClearForcedTarget = false;
-        return false;
-    }
-    return true;
+    if (!g_BlockNextClearForcedTarget) return true;
+    warn("Blocking clear forced target");
+    g_BlockNextClearForcedTarget = false;
+    return false;
 }
 bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
-    bool blockAfterBlockedSetStartTime = lastBlockedSetStartTimeNow + 25 >= Time::Now
-        && IsSpectatingGhost();
-    if (blockAfterBlockedSetStartTime) {
-        // if we just blocked a set start time, don't let the mode change target ghost
+    if (lastBlockedSetStartTimeNow + 25 >= Time::Now && IsSpectatingGhost()) {
         log_trace("blocking SetForcedTarget_Ghost due to blocked SetStartTime Now");
         return false;
     }
@@ -4517,18 +4469,13 @@ bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
     }
     auto mgr = GhostClipsMgr::Get(GetApp());
     auto ghost = mgr is null ? null : GhostClipsMgr::GetGhostFromInstanceId(mgr, ghostInstId.Value);
-    if (ghost !is null) {
-        log_trace('SetForcedTarget_Ghost: ' + (ghost is null ? "null" : string(ghost.GhostModel.GhostNickname)) + " / InstanceId: " + Text::Format("#%08x", lastSpectatedGhostInstanceId.Value) + " / RaceTime: " + lastSpectatedGhostRaceTime);
-    } else {
-        log_info("SetForcedTarget_Ghost called for a ghost that does not exist; inst id: " + Text::Format("#%08x", ghostInstId.Value));
-    }
+    if (ghost !is null) log_trace('SetForcedTarget_Ghost: ' + (ghost is null ? "null" : string(ghost.GhostModel.GhostNickname)) + " / InstanceId: " + Text::Format("#%08x", lastSpectatedGhostInstanceId.Value) + " / RaceTime: " + lastSpectatedGhostRaceTime);
+    else log_info("SetForcedTarget_Ghost called for a ghost that does not exist; inst id: " + Text::Format("#%08x", ghostInstId.Value));
     g_AllowNextForceGhostDespiteNowBlock = false;
     lastSpectatedGhostInstanceId = ghostInstId;
-    lastSpectatedGhostRaceTime = (ghost is null) ? 0 : ghost.GhostModel.RaceTime;
+    lastSpectatedGhostRaceTime = ghost is null ? 0 : ghost.GhostModel.RaceTime;
     g_SaveGhostTab.StartWatchGhostsLoopLoop();
-    if (lastSpectatedGhostRaceTime > 0) {
-        CheckUnlockTimelinePrompt(lastSpectatedGhostRaceTime);
-    }
+    if (lastSpectatedGhostRaceTime > 0) CheckUnlockTimelinePrompt(lastSpectatedGhostRaceTime);
     return true;
 }
 namespace Cache {
@@ -4560,34 +4507,30 @@ namespace Cache {
             }
         }
     }
-    void AddLogin(const string&in wsid, const string&in login, const string&in _name) {
+    void AddLogin(const string&in wsid, const string&in login, string _name) {
         Json::Value@ j;
-        string name = _name;
-        if (name.Contains(" #")) {
-            name = name.Split(" ")[0];
-        }
-        if (LoginNames.Exists(login + name)) return;
+        if (_name.Contains(" #")) _name = _name.Split(" ")[0];
+        if (LoginNames.Exists(login + _name)) return;
         if (Logins.Exists(login)) {
             @j = GetLogin(login);
-            j['names'][name] = 1;
+            j['names'][_name] = 1;
         } else {
             @j = Json::Object();
             j['names'] = Json::Object();
-            j['names'][name] = 1;
+            j['names'][_name] = 1;
             j['wsid'] = wsid;
             j['key'] = login;
             Logins[login] = LoginsArr.Length;
             LoginsArr.InsertLast(j);
         }
-        LoginNames[login+name] = true;
+        LoginNames[login + _name] = true;
         SaveToLoginCache(j);
         g_Players.OnPlayerAdded();
     }
     void AddRecord(CMapRecord@ rec, const string&in login, const string&in nickname) {
         auto RecId = CalcRecId(rec.WebServicesUserId, rec.MapUid.GetName(), rec.Time, rec.Timestamp);
-        auto gs = Ghosts;
         auto time = Time::Format(rec.Time);
-        if (gs.Exists(RecId)) {
+        if (Ghosts.Exists(RecId)) {
             Notify("Ghost is alredy cached: " + nickname + " / " + time);
             return;
         }
@@ -4609,22 +4552,18 @@ namespace Cache {
     void AddSavedGhost(CGameCtnGhost@ g, const string&in fileName) {
         auto login = g.GhostLogin;
         auto wsid = NadeoServices::LoginToAccountId(login);
-        auto name = g.GhostNickname;
-        auto time = g.RaceTime;
         auto stamp = Time::Stamp;
-        auto uid = g.Validate_ChallengeUid.GetName();
-        auto displayName = NadeoServices::GetDisplayNameAsync(wsid);
         auto j = Json::Object();
         j['wsid'] = wsid;
-        j['uid'] = uid;
-        j['time'] = time;
+        j['uid'] = g.Validate_ChallengeUid.GetName();
+        j['time'] = g.RaceTime;
         j['timestamp'] = stamp;
         j['date'] = Time::FormatString("%Y-%m-%d", stamp);
         j['fileName'] = fileName;
         j['replayUrl'] = GetGhostLocalURL(fileName);
         j['key'] = fileName;
-        j['name'] = name;
-        AddLogin(wsid, login, displayName);
+        j['name'] = g.GhostNickname;
+        AddLogin(wsid, login, NadeoServices::GetDisplayNameAsync(wsid));
         Ghosts[fileName] = GhostsArr.Length;
         GhostsArr.InsertLast(j);
         SaveToGhostsCache(j);
@@ -4651,17 +4590,9 @@ namespace Cache {
         startnew(_CheckForNameToAddSoon, array<string> = {name, tostring(time)});
     }
     void DrawPlayerFavButton(const string&in login) {
-        bool exists = Favorites.Exists(login);
-        bool isFav = exists && bool(FavoritesArr[int(Favorites[login])]['f']);
-        if (isFav) {
-            if (UI::ButtonColored(Icons::Star + "##" + login, .3)) {
-                RemoveFromFavorites(login);
-            }
-        } else {
-            if (UI::Button(Icons::StarO + "##" + login)) {
-                AddToFavorites(login);
-            }
-        }
+        if (Favorites.Exists(login) && bool(FavoritesArr[int(Favorites[login])]['f'])) {
+            if (UI::ButtonColored(Icons::Star + "##" + login, .3)) RemoveFromFavorites(login);
+        } else if (UI::Button(Icons::StarO + "##" + login)) AddToFavorites(login);
     }
     void GetFavoritesFromNameFilter(const string&in filter, Json::Value@[]@ arr) {
         string fLower = filter.ToLower();
@@ -4675,17 +4606,15 @@ namespace Cache {
             }
             auto login = GetLogin(key);
             auto names = login['names'].GetKeys();
-            for (uint n = 0; n < names.Length; n++) {
+            for (uint n = 0; n < names.Length; n++)
                 if (MatchFilter(fLower, string(names[n]))) {
                     arr.InsertLast(login);
                     break;
                 }
-            }
         }
     }
     Json::Value@ GetGhost(const string&in key) {
-        int ix = int(Ghosts[key]);
-        return GhostsArr[ix];
+        return GhostsArr[int(Ghosts[key])];
     }
     string GetGhostFilename(const string&in key) {
         auto r = GHOSTS_DIR + key;
@@ -4699,32 +4628,26 @@ namespace Cache {
         if (uid.Length == 0) return;
         for (uint i = 0; i < GhostsArr.Length; i++) {
             auto j = GhostsArr[i];
-            if (uid == string(j['uid'])) {
-                arr.InsertLast(j);
-            }
+            if (uid == string(j['uid'])) arr.InsertLast(j);
         }
     }
     Json::Value@ GetLogin(const string&in login) {
-        int ix = int(Logins[login]);
-        return LoginsArr[ix];
+        return LoginsArr[int(Logins[login])];
     }
     void GetPlayersFromNameFilter(const string&in filter, Json::Value@[]@ arr) {
         string fLower = filter.ToLower();
         for (uint i = 0; i < LoginsArr.Length; i++) {
-            auto j = LoginsArr[i];
-            auto names = j['names'].GetKeys();
-            for (uint n = 0; n < names.Length; n++) {
+            auto names = LoginsArr[i]['names'].GetKeys();
+            for (uint n = 0; n < names.Length; n++)
                 if (MatchFilter(fLower, string(names[n]))) {
-                    arr.InsertLast(j);
+                    arr.InsertLast(LoginsArr[i]);
                     break;
                 }
-            }
         }
     }
     void Initialize() {
         if (hasDoneInit) return;
-        hasDoneInit = true;
-        isLoading = true;
+        hasDoneInit = isLoading = true;
         if (!IO::FolderExists(GHOSTS_DIR)) IO::CreateFolder(GHOSTS_DIR);
         PopulateFromFile(Logins, LoginsArr, CACHE_LOGINS_FILE);
         PopulateFromFile(Favorites, FavoritesArr, CACHE_FAVORITES_FILE, true);
@@ -4741,9 +4664,7 @@ namespace Cache {
             Core::LoadGhostFromUrl(j['fileName'], GetGhostLocalURL(key));
             Update_ML_SetGhostLoaded(j['wsid']);
             NotifySuccess("Loaded ghost.");
-        } else {
-            NotifyWarning("Ghost not in cache.");
-        }
+        } else NotifyWarning("Ghost not in cache.");
     }
     void PopulateFromFile(dictionary@ d, Json::Value@[]@ arr, const string&in path, bool checkRemoved = false) {
         if (!IO::FileExists(path)) return;
@@ -4753,10 +4674,8 @@ namespace Cache {
             if (l.Length == 0) continue;
             auto j = Json::Parse(l);
             string key = string(j['key']);
-            if (d.Exists(key)) {
-                int ix = int(d[key]);
-                @arr[ix] = j;
-            } else {
+            if (d.Exists(key)) @arr[int(d[key])] = j;
+            else {
                 d[key] = arr.Length;
                 arr.InsertLast(j);
             }
@@ -4764,20 +4683,17 @@ namespace Cache {
     }
     void PopulateLoginNames() {
         for (uint i = 0; i < LoginsArr.Length; i++) {
-            auto j = LoginsArr[i];
-            string login = j['key'];
-            auto names = j['names'].GetKeys();
+            string login = LoginsArr[i]['key'];
+            auto names = LoginsArr[i]['names'].GetKeys();
             for (uint n = 0; n < names.Length; n++) {
                 string name = names[n];
-                LoginNames[login+name] = true;
+                LoginNames[login + name] = true;
             }
         }
     }
     MemoryBuffer@ ReadGhost(const string&in key) {
         auto fname = GetGhostFilename(key);
-        if (!IO::FileExists(fname) && IO::FileExists(fname.Replace('.ghost.gbx', '.replay.gbx'))) {
-            fname = fname.Replace('.ghost.gbx', '.replay.gbx');
-        }
+        if (!IO::FileExists(fname) && IO::FileExists(fname.Replace('.ghost.gbx', '.replay.gbx'))) fname = fname.Replace('.ghost.gbx', '.replay.gbx');
         IO::File f(fname, IO::FileMode::Read);
         return f.Read(f.Size());
     }
@@ -4793,14 +4709,11 @@ namespace Cache {
         string url = j['replayUrl'];
         auto req = Net::HttpGet(url);
         while (!req.Finished()) yield();
-        if (req.ResponseCode() > 299) {
-            warn("Bad response downloading ghost: " + req.ResponseCode() + "; " + req.Body);
-        }
+        if (req.ResponseCode() > 299) warn("Bad response downloading ghost: " + req.ResponseCode() + "; " + req.Body);
         NotifySuccess("Downloaded ghost from Nadeo");
         IO::SetClipboard(url);
-        auto buf = req.Buffer();
         string key = j['key'];
-        SaveGhostFile(key, buf);
+        SaveGhostFile(key, req.Buffer());
         Ghosts[key] = GhostsArr.Length;
         GhostsArr.InsertLast(j);
         SaveToGhostsCache(j);
@@ -4833,18 +4746,15 @@ namespace CameraPolish {
     vec2                     lastFov;
     iso4                     lastLoc;
     void _OnCameraUpdatePos(uint64 rdx) {
-        auto app = GetApp();
-        auto pg = cast<CSmArenaRulesMode>(app.PlaygroundScript);
-        if (pg is null) return;
-        if (scrubberMgr is null || !IsSpectatingGhost(pg)) return;
+        auto pg = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+        if (pg is null || scrubberMgr is null || !IsSpectatingGhost(pg)) return;
         if (rdx < 0x0FFFFFFF) {
             warn_every_60_s("Very low pointer value: " + Text::FormatPointer(rdx));
             return;
         }
-        auto mgr = GhostClipsMgr::Get(app);
+        auto mgr = GhostClipsMgr::Get(GetApp());
         if (pg is null || mgr is null) return;
-        auto ghost = GhostClipsMgr::GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg));
-        auto entId = Ghosts_PP::GetGhostVisEntityId(ghost);
+        auto entId = Ghosts_PP::GetGhostVisEntityId(GhostClipsMgr::GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg)));
         if (entId == 0x0FF00000) {
             if (Math::Abs(lastLoc.tx * lastLoc.ty * lastLoc.tz) > 0.0001) {
                 Dev::Write(rdx, lastLoc);
@@ -4853,22 +4763,16 @@ namespace CameraPolish {
         } else if (entId & 0x04000000 != 0) {
             lastLoc = Dev::ReadIso4(rdx);
             lastFov = Dev::ReadVec2(rdx + 0x30);
-        } else {
-            warn_every_60_s("CameraPolish: entId is not valid: " + FmtHexUint32(entId));
-        }
+        } else warn_every_60_s("CameraPolish: entId is not valid: " + FmtHexUint32(entId));
     }
 }
 namespace Core {
     array<CMapRecord@>@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUid) {
         auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        auto scoreMgr = ps.ScoreMgr;
-        auto userMgr = ps.UserMgr;
         MwFastBuffer<wstring> wsidsBuf;
-        for (uint i = 0; i < wsids.Length; i++) {
-            wsidsBuf.Add(wsids[i]);
-        }
-        auto resp = scoreMgr.Map_GetPlayerListRecordList(userMgr.Users[0].Id, wsidsBuf, mapUid, "PersonalBest", "", "TimeAttack", "");
-        WaitAndClearTaskLater(resp, scoreMgr);
+        for (uint i = 0; i < wsids.Length; i++) wsidsBuf.Add(wsids[i]);
+        auto resp = ps.ScoreMgr.Map_GetPlayerListRecordList(ps.UserMgr.Users[0].Id, wsidsBuf, mapUid, "PersonalBest", "", "TimeAttack", "");
+        WaitAndClearTaskLater(resp, ps.ScoreMgr);
         if (resp.HasFailed || !resp.HasSucceeded) {
             log_warn('GetMapPlayerListRecordList failed: ' + resp.ErrorCode + ", " + resp.ErrorType + ", " + resp.ErrorDescription);
             return null;
@@ -4876,9 +4780,7 @@ namespace Core {
         CMapRecord@[] ret;
         log_debug('GetMapPlayerListRecordList found ' + resp.MapRecordList.Length + ' records for ' + wsidsBuf.Length + ' players.');
         log_debug('wsids: ' + Text::Join(wsids, ','));
-        for (uint i = 0; i < resp.MapRecordList.Length; i++) {
-            ret.InsertLast(resp.MapRecordList[i]);
-        }
+        for (uint i = 0; i < resp.MapRecordList.Length; i++) ret.InsertLast(resp.MapRecordList[i]);
         return ret;
     }
     void LoadGhostAsync(ref@ r) {
@@ -4887,29 +4789,24 @@ namespace Core {
     }
     void LoadGhostFromUrl(const string&in filename, const string&in url) {
         auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        auto dfm = ps.DataFileMgr;
-        auto gm = ps.GhostMgr;
-        auto task = dfm.Ghost_Download(filename, url);
-        WaitAndClearTaskLater(task, dfm);
+        auto task = ps.DataFileMgr.Ghost_Download(filename, url);
+        WaitAndClearTaskLater(task, ps.DataFileMgr);
         if (task.HasFailed || !task.HasSucceeded) {
             log_warn('Ghost_Download failed: ' + task.ErrorCode + ", " + task.ErrorType + ", " + task.ErrorDescription);
             LoadingGhosts_GhostError(1);
             return;
         }
-        auto instId = gm.Ghost_Add(task.Ghost, S_UseGhostLayer);
+        MwId instId = ps.GhostMgr.Ghost_Add(task.Ghost, S_UseGhostLayer);
         print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
         LoadingGhosts_GhostDone(1);
     }
     void LoadGhostOfPlayer(const string&in wsid, const string&in uid, const string&in name = "") {
         LoadingGhosts_New(1);
-        auto recs = GetMapPlayerListRecordList({wsid}, uid);
+        auto recs = GetMapPlayerListRecordList({ wsid }, uid);
         if (recs is null || recs.Length == 0) {
             NotifyWarning("Could not load ghost of " + (name.Length > 0 ? name : wsid) + ". (It might not exist.)");
             LoadingGhosts_GhostError(1);
-        } else {
-            auto rec = recs[0];
-            LoadGhostFromUrl(rec.FileName, rec.ReplayUrl);
-        }
+        } else LoadGhostFromUrl(recs[0].FileName, recs[0].ReplayUrl);
         LoadingGhosts_LodingDone();
     }
     void LoadGhostOfPlayers(string[]@ wsids, const string&in uid) {
@@ -4927,9 +4824,7 @@ namespace Core {
     }
     void LoadGhostsAsync(CMapRecord@[]@ recs) {
         awaitable@[] coros;
-        for (uint i = 0; i < recs.Length; i++) {
-            coros.InsertLast(startnew(LoadGhostAsync, array<string> = {string(recs[i].FileName), recs[i].ReplayUrl}));
-        }
+        for (uint i = 0; i < recs.Length; i++) coros.InsertLast(startnew(LoadGhostAsync, array<string> = { string(recs[i].FileName), recs[i].ReplayUrl }));
         await(coros);
     }
 }
@@ -4950,9 +4845,8 @@ namespace EngineSounds {
     }
     void SetEngineSoundVdB_SpawnCoro_Debounced(float lerp_t) {
         if (lastSetEngineSounds + 100 < Time::Now) {
-            double setDb = Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0));
             lastSetEngineSounds = Time::Now;
-            startnew(EngineSounds::SetEngineSoundVolumeDB, setDb);
+            startnew(EngineSounds::SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
         }
     }
     void SetEngineSoundVdBFromSettings_SpawnCoro() {
@@ -4960,14 +4854,9 @@ namespace EngineSounds {
     }
     void SetEngineSoundVolumeDB(double volumeDb) {
         auto volumeDbF = Math::Clamp(float(volumeDb), -60., 0.);
-        auto app = GetApp();
-        auto audio = app.AudioPort;
-        CAudioSourceEngine@ engineSource = null;
-        for (uint i = 0; i < audio.Sources.Length; i++) {
-            if ((@engineSource = cast<CAudioSourceEngine>(audio.Sources[i])) !is null) {
-                engineSource.VolumedB = volumeDbF;
-            }
-        }
+        auto audio = GetApp().AudioPort;
+        CAudioSourceEngine@ engineSource;
+        for (uint i = 0; i < audio.Sources.Length; i++) if ((@engineSource = cast<CAudioSourceEngine>(audio.Sources[i])) !is null) engineSource.VolumedB = volumeDbF;
         auto wheelSurf = GetSoundSurf_CommonCarWheels();
         if (wheelSurf !is null) {
             if (defaultWheelSurfVolume < -999.0) defaultWheelSurfVolume = wheelSurf.VolumedB;
@@ -5007,12 +4896,8 @@ namespace GhostClipsMgr {
     const uint16 O_GhostClipsMgr_ClipPlayer1 = 0x30;
     const uint16 O_GhostClipsMgr_ClipPlayer2 = O_GhostClipsMgr_ClipPlayer1 + 0x20;
     vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 1.0) {
-        auto ret = ClipPlayer_AdvanceByDelta(GetPBClipPlayer(mgr), playbackSpeed);
         auto mainClip = GetMainClipPlayer(mgr);
-        if (mainClip !is null) {
-            ret = ClipPlayer_AdvanceByDelta(mainClip, playbackSpeed);
-        }
-        return ret;
+        return mainClip !is null ? ClipPlayer_AdvanceByDelta(mainClip, playbackSpeed) : ClipPlayer_AdvanceByDelta(GetPBClipPlayer(mgr), playbackSpeed);
     }
     NGameGhostClips_SMgr@ Get(CGameCtnApp@ app) {
         return GetGhostClipsMgr(app);
@@ -5020,9 +4905,7 @@ namespace GhostClipsMgr {
     uint GetCurrentGhostTime(NGameGhostClips_SMgr@ mgr) {
         if (mgr.Ghosts.Length == 0) return uint(-1);
         auto clipPlayer = GetMainClipPlayer(mgr);
-        if (clipPlayer is null) {
-            @clipPlayer = GetPBClipPlayer(mgr);
-        }
+        if (clipPlayer is null) @clipPlayer = GetPBClipPlayer(mgr);
         if (clipPlayer is null) {
             warn("no loaded ghosts");
             return uint(-1);
@@ -5034,9 +4917,7 @@ namespace GhostClipsMgr {
     }
     uint GetMaxGhostDuration(NGameGhostClips_SMgr@ mgr) {
         uint maxTime = 0;
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-            maxTime = Math::Max(mgr.Ghosts[i].GhostModel.RaceTime, maxTime);
-        }
+        for (uint i = 0; i < mgr.Ghosts.Length; i++) maxTime = Math::Max(mgr.Ghosts[i].GhostModel.RaceTime, maxTime);
         return maxTime;
     }
     uint GetInstanceIdAtIx(NGameGhostClips_SMgr@ mgr, uint ix) {
@@ -5045,26 +4926,18 @@ namespace GhostClipsMgr {
         auto bufPtr = Dev::GetOffsetUint64(mgr, bufOffset);
         auto bufLen = Dev::GetOffsetUint32(mgr, bufOffset + 0xC);
         auto bufCapacity = Dev::GetOffsetUint32(mgr, bufOffset + 0x10);
-        if (bufLen == 0 || bufCapacity == 0) return uint(-1);
-        if (bufLen <= ix) return uint(-1);
-        if (bufPtr == 0 or bufPtr % 8 != 0) return uint(-1);
-        auto slot = Dev::ReadUInt32(bufPtr + (bufCapacity*4) + ix * 4);
-        auto msb = Dev::ReadUInt32(bufPtr + slot * 4) & 0xFF000000;
-        return msb + slot;
+        if (bufLen == 0 || bufCapacity == 0 || bufLen <= ix || bufPtr == 0 || bufPtr % 8 != 0) return uint(-1);
+        auto slot = Dev::ReadUInt32(bufPtr + (bufCapacity * 4) + ix * 4);
+        return (Dev::ReadUInt32(bufPtr + slot * 4) & 0xFF000000) + slot;
     }
     NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(NGameGhostClips_SMgr@ mgr, uint instanceId) {
         auto lsb = instanceId & 0x000FFFFF;
-        auto bufOffset = GhostInstIdsOffset;
-        auto bufCapacity = Dev::GetOffsetUint32(mgr, bufOffset + 0x10);
+        auto bufCapacity = Dev::GetOffsetUint32(mgr, GhostInstIdsOffset + 0x10);
         if (lsb > bufCapacity) {
             warn('unexpectedly high ghost instance ID: ' + Text::Format("0x%08x", lsb));
             return null;
         }
-        for (uint i = 0; i < bufCapacity; i++) {
-            if (GetInstanceIdAtIx(mgr, i) == instanceId) {
-                return mgr.Ghosts[i];
-            }
-        }
+        for (uint i = 0; i < bufCapacity; i++) if (GetInstanceIdAtIx(mgr, i) == instanceId) return mgr.Ghosts[i];
         return null;
     }
     CGameCtnMediaClipPlayer@ GetMainClipPlayer(NGameGhostClips_SMgr@ mgr) {
@@ -5099,20 +4972,16 @@ namespace Ghosts_PP {
         auto mgr = GhostClipsMgr::Get(app);
         if (mgr is null) return null;
         array<CGameCtnGhost@> ghosts;
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-            ghosts.InsertLast(mgr.Ghosts[i].GhostModel);
-        }
+        for (uint i = 0; i < mgr.Ghosts.Length; i++) ghosts.InsertLast(mgr.Ghosts[i].GhostModel);
         return ghosts;
     }
     NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(CGameCtnApp@ app, uint instanceId) {
         auto mgr = GhostClipsMgr::Get(app);
-        if (mgr is null) return null;
-        return GhostClipsMgr::GetGhostFromInstanceId(mgr, instanceId);
+        return mgr is null ? null : GhostClipsMgr::GetGhostFromInstanceId(mgr, instanceId);
     }
     CheckpointIxTime@[]@ GetGhostCheckpoints(CGameCtnGhost@ ghost) {
         CheckpointIxTime@[] ret;
-        auto g = DGameCtnGhost(ghost);
-        auto cps = g.Checkpoints;
+        auto cps = DGameCtnGhost(ghost).Checkpoints;
         for (uint i = 0; i < cps.Length; i++) {
             auto cp = cps.GetCP(i);
             ret.InsertLast(CheckpointIxTime(uint(cp.cpIndex), int64(cp.cpTime)));
@@ -5122,9 +4991,7 @@ namespace Ghosts_PP {
     IInputChange@[]@ GetGhostInputData(CGameCtnGhost@ ghost) {
         auto data = GetProcessedGhostInputData(ghost);
         IInputChange@[] ret = array<IInputChange@>(data.Length);
-        for (uint i = 0; i < data.Length; i++) {
-            ret.InsertLast(data[i]);
-        }
+        for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
         return ret;
     }
     IInputChange@[]@ GetGhostInputDataAsync(CGameCtnGhost@ ghost, int budgetMs) {
