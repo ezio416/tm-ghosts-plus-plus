@@ -18,7 +18,6 @@ const string   GHOSTS_DIR                             = IO::FromStorageFolder("g
 const uint     GhostVisOffset                         = 0xA8;
 const string   HOSTNAME                               = "127.0.0.1";
 const string   INDEX_GHOSTS_FILE                      = IO::FromStorageFolder("ghost_index.jsons");
-const bool     IS_MEMORY_ALWAYS_ALIGNED               = true;
 const string[] KnownSafeVersions                      = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
 const float    lbPctFromEdge                          = 0.10;
 const string   MenuTitle                              = "\\$dd5" + Icons::HandPointerO + "\\$z " + PluginName;
@@ -97,7 +96,6 @@ const uint     UNLOCK_TIMER_AMOUNT                    = 0x2000000;
 [Setting hidden]                                                                                                                                                                                      bool               S_ShowWindow                      = true;
 [Setting hidden]                                                                                                                                                                                      bool               S_UseGhostLayer                   = true;
 HttpResponse            _404_Response                          = HttpResponse(404, "Not found");
-string                  _debug_AfterUpdateMTClipCurrTime_ClipDebug;
 bool                    _MASAAU_Running                        = false;
 int16                   _o_gcp_consts_off                      = 0;
 uint                    allowSetStartTimeNow_BeforeEq          = 0;
@@ -536,10 +534,7 @@ class DGameCtnGhost : RawBufferElem {
     }
     DGameCtnGhost(CGameCtnGhost@ nod) {
         if (nod is null) throw("not a CGameCtnGhost");
-        super(Dev_GetPointerForNod(nod), 0x330);
-    }
-    CGameCtnGhost@ get_Nod() {
-        return cast<CGameCtnGhost>(Dev_GetNodFromPointer(ptr));
+        super(Dev::ForceCast<uint64>(nod).Get(), 0x330);
     }
     DGameCtnGhost_CPs@ get_Checkpoints() { return DGameCtnGhost_CPs(this.GetBuffer(O_CTN_GHOST_CHECKPOINTS_BUF, 0x8, false)); }
     DGameCtnGhost_PlayerInputs@ get_Inputs() { return DGameCtnGhost_PlayerInputs(this.GetBuffer(O_CTN_GHOST_PLAYER_INPUTS_BUF, 0x18, false)); }
@@ -680,15 +675,10 @@ class FunctionHookHelper : HookHelper {
         if (!HookHelper::Apply()) return false;
         log_debug("FunctionHookHelper::Apply for " + functionName);
         auto caveRelOffset = Dev::ReadInt32(patternPtr + offset + 1);
-        dev_trace("caveRelOffset: " + caveRelOffset);
         cavePtr = patternPtr + offset + 5 + caveRelOffset;
-        dev_trace("cavePtr: " + Text::FormatPointer(cavePtr));
         origCallRelOffset = Dev::ReadInt32(cavePtr + 1);
-        dev_trace("origCallRelOffset: " + origCallRelOffset);
         functionPtr = patternPtr + offset + 5 + origCallRelOffset;
-        dev_trace("functionPtr: " + Text::FormatPointer(functionPtr));
         auto newCallRelOffset = int32(functionPtr - cavePtr - 5);
-        dev_trace("newCallRelOffset: " + newCallRelOffset);
         if (cavePtr + 5 + newCallRelOffset != patternPtr + offset + 5 + origCallRelOffset) {
             NotifyWarning("bad new call offset. cavePtr: " + cavePtr + ", newCallRelOffset: " + newCallRelOffset + ", origCallRelOffset: " + origCallRelOffset + ", functionPtr: " + functionPtr + ", patternPtr: " + patternPtr + ", offset: " + offset);
             HookHelper::Unapply();
@@ -1085,7 +1075,7 @@ class GhostInputsLoader {
         @ghost = g;
         @owner = tab;
         source = src;
-        devCpPtr = src == GhostInputsSource::DevDataFileMgr ? _GetPgPointer() : 0;
+        devCpPtr = src == GhostInputsSource::DevDataFileMgr ? Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG) : 0;
         gen = generation;
         startMs = Time::Now;
         @parser = GhostInputsParser(g);
@@ -1161,7 +1151,7 @@ class GhostInputsLoader {
         } else if (!owner.showInputsWindow) {
             cancelReason = "window closed";
         } else if (source == GhostInputsSource::DevDataFileMgr) {
-            if (_GetPgPointer() != devCpPtr) {
+            if (Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG) != devCpPtr) {
                 cancelReason = "playground changed";
             } else {
                 return true;
@@ -1830,13 +1820,13 @@ class RawBuffer {
     protected uint size;
     protected bool structBehindPtr = false;
     RawBuffer(CMwNod@ nod, uint16 offset, uint structSize = 0x8, bool structBehindPointer = false) {
-        _Setup(Dev_GetPointerForNod(nod) + offset, structSize, structBehindPointer);
+        _Setup(Dev::ForceCast<uint64>(nod).Get() + offset, structSize, structBehindPointer);
     }
     RawBuffer(uint64 bufPtr, uint structSize = 0x8, bool structBehindPointer = false) {
         _Setup(bufPtr, structSize, structBehindPointer);
     }
     private void _Setup(uint64 bufPtr, uint structSize, bool structBehindPtr) {
-        if (Dev_PointerLooksBad(bufPtr)) throw("Bad buffer pointer: " + Text::FormatPointer(bufPtr));
+        if (bufPtr > 0x40000000000 || bufPtr % 8 != 0 || bufPtr == 0) throw("Bad buffer pointer: " + Text::FormatPointer(bufPtr));
         this.ptr = bufPtr;
         size = structSize;
         this.structBehindPtr = structBehindPtr;
@@ -2177,7 +2167,13 @@ class SaveGhostsTab : Tab {
         if (gm is null) throw("null ghostRef");
         auto fileName = GenGhostFileName(gm.GhostLogin, gm.Validate_ChallengeUid.GetName(), gm.GhostNickname, tostring(Time::Stamp));
         auto uploadUrl = HTTP_BASE_URL + "save_ghost/" + fileName;
-        auto gs = CreateGhostScript(gm);
+        auto gs = CGameGhostScript();
+        auto gPtr = Dev::ForceCast<uint64>(gm).Get();
+        Dev::SetOffset(gs, 0x18, uint(-1));
+        Dev::SetOffset(gs, 0x1C, uint(0));
+        Dev::SetOffset(gs, 0x20, gPtr);
+        Dev::SetOffset(gs, 0x28, uint64(0));
+        Dev::SetOffset(gs, 0x30, uint64(0));
         if (gs is null) {
             NotifyWarning("Failed to create CGameGhostScript");
             return;
@@ -2556,7 +2552,6 @@ class SpectateHook : MLHook::HookMLEventsByType {
         auto mgr2 = GhostClipsMgr::Get(GetApp());
         auto ps2 = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
         if (mgr2 is null || ps2 is null) return;
-        dev_trace("g_AllowNextForceGhostDespiteNowBlock = true;");
         g_AllowNextForceGhostDespiteNowBlock = true;
     }
     void FindAndSpec(uint64 instId64) {
@@ -2756,13 +2751,21 @@ class UrlTab : Tab {
 void Main() {
     startnew(CheckMLFeedEnabled);
     trace('ghosts++ checking permissions');
-    CheckRequiredPermissions();
-    trace('checked permissions');
-    CheckAndSetGameVersionSafe();
-    if (!KnownSafe) {
-        while (!GameVersionSafe) yield();
-        while (GetApp().RootMap !is null) yield();
+    permissionsOkay = Permissions::ViewRecords() && Permissions::PlayRecords();
+    if (!permissionsOkay) {
+        NotifyWarning("Your edition of the game does not support playing against record ghosts.\n\nThis plugin won't work, sorry :(.");
+        while (true) sleep(10000);
     }
+    trace('checked permissions');
+    if (!GameVersionSafe) {
+        TmGameVersion = GetApp().SystemPlatform.ExeVersion;
+        if (!(KnownSafe = GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1)) {
+            bool fromOpenplanet = GetStatusFromOpenplanet();
+            trace("Got GameVersionSafe status: " + fromOpenplanet);
+            if (!(GameVersionSafe = GameVersionSafe || fromOpenplanet || TmGameVersion == S_SavedOkayGameVersion)) WarnBadGameVersion();
+        }
+    }
+    if (!KnownSafe) while (!GameVersionSafe || GetApp().RootMap !is null) yield();
     Meta::StartWithRunContext(Meta::RunContext::BeforeScripts, Loop_BeforeScripts);
     startnew(MapCoro);
     startnew(ClearTaskCoro);
@@ -2770,8 +2773,6 @@ void Main() {
     startnew(InitGP);
     startnew(LoadFonts);
     startnew(OnUpdatedGpsScrubbingSetting);
-    dev_trace('started coros');
-    dev_trace('checking spec');
     if (GetApp().PlaygroundScript !is null) {
         trace('in playground! getting current values');
         SetCurrentGhostValues();
@@ -2796,37 +2797,24 @@ void OnDisabled() {
 void OnEnabled() {
     _OnEnabledOrStart();
 }
-UI::InputBlocking OnKeyPress(bool down, VirtualKey key) {
-    return UI::InputBlocking::DoNothing;
-}
-UI::InputBlocking OnMouseWheel(int x, int y) {
+void OnMouseWheel(int x, int y) {
     pendingScroll = vec2(x, y);
-    return UI::InputBlocking::DoNothing;
 }
 void OnSettingsChanged() {
     OnUpdatedGpsScrubbingSetting();
 }
 void Render() {
-    if (!GameVersionSafe) return;
-    if (!permissionsOkay) return;
-    if (!g_Initialized) return;
-    if (!S_EnableInEditor && GetApp().Editor !is null) return;
+    if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
     if (S_DrawLetterboxBars) UpdateDrawLetterboxBars();
     DrawScrubber();
     RenderLoadingGhostsMsg();
-    return;
 }
 void RenderEarly() {
     pendingScroll = vec2();
     DrawUnlockTimelinePromptWindow();
 }
 void RenderInterface() {
-    if (!GameVersionSafe) return;
-    if (!permissionsOkay) return;
-    if (!g_Initialized) return;
-    if (!S_ShowWindow) return;
-    if (!S_EnableInEditor && GetApp().Editor !is null) return;
-    if (GetApp().PlaygroundScript is null) return;
+    if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_ShowWindow || !S_EnableInEditor && GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
     if (!Cache::hasDoneInit) startnew(Cache::Initialize);
     UI::SetNextWindowSize(600, 300, UI::Cond::FirstUseEver);
     if (UI::Begin(MenuTitle, S_ShowWindow)) {
@@ -2843,21 +2831,20 @@ void RenderInterface() {
             g_Players.Draw();
             UI::EndTabBar();
 #endif
-        } else if (!Cache::IsInitialized) {
-            UI::Text("Loading...");
-        } else {
+        } else if (!Cache::IsInitialized) UI::Text("Loading...");
+        else {
             if (UI::BeginChild("main-rhs")) {
-            UI::BeginTabBar("save or load ghosts");
-            g_SaveGhostTab.Draw();
-            g_LoadGhostTab.Draw();
+                UI::BeginTabBar("save or load ghosts");
+                g_SaveGhostTab.Draw();
+                g_LoadGhostTab.Draw();
 #if SIG_DEVELOPER
-            g_DebugTab.Draw();
-            g_ScrubDebug.Draw();
-            g_DebugClips.Draw();
-            g_DebugCacheTab.Draw();
-            g_DebugLaunchedPbGhostTab.Draw();
+                g_DebugTab.Draw();
+                g_ScrubDebug.Draw();
+                g_DebugClips.Draw();
+                g_DebugCacheTab.Draw();
+                g_DebugLaunchedPbGhostTab.Draw();
 #endif
-            UI::EndTabBar();
+                UI::EndTabBar();
             }
             UI::EndChild();
         }
@@ -2865,12 +2852,7 @@ void RenderInterface() {
     UI::End();
 }
 void RenderMenu() {
-    if (!GameVersionSafe) return;
-    if (!permissionsOkay) return;
-    if (!g_Initialized) return;
-    if (UI::MenuItem("\\$888" + Icons::HandPointerO + "\\$z " + PluginName, "", S_ShowWindow)) {
-        S_ShowWindow = !S_ShowWindow;
-    }
+    if (GameVersionSafe && permissionsOkay && g_Initialized && UI::MenuItem("\\$888" + Icons::HandPointerO + "\\$z " + PluginName, "", S_ShowWindow)) S_ShowWindow = !S_ShowWindow;
 }
 void Update(float dt) {
     g_DT_sec = (g_DT = dt) * 0.001;
@@ -2881,9 +2863,7 @@ void OverrideGameSafetyCheck_Settings() {
     UI::Text("Check request started: " + tostring(requestStarted));
     UI::Text("Check request ended: " + tostring(requestEnded));
     if (!GameVersionSafe) {
-        if (UI::Button("Disable safety features and run anyway")) {
-            GameVersionSafe = true;
-        }
+        if (UI::Button("Disable safety features and run anyway")) GameVersionSafe = true;
         UI::SetItemTooltip("Temporary. Lasts until you restart the game.");
         if (UI::Button("Disable safety features and run and remember game version")) {
             GameVersionSafe = true;
@@ -2891,25 +2871,16 @@ void OverrideGameSafetyCheck_Settings() {
         }
         UI::SetItemTooltip("Permanent. Lasts until the game is updated.");
     }
-    if (GameVersionSafe && S_SavedOkayGameVersion == TmGameVersion) {
-        if (UI::Button("Forget remembered game version")) {
-            S_SavedOkayGameVersion = "";
-            NotifyWarning("Reload plugin!");
-        }
+    if (GameVersionSafe && S_SavedOkayGameVersion == TmGameVersion && UI::Button("Forget remembered game version")) {
+        S_SavedOkayGameVersion = "";
+        NotifyWarning("Reload plugin!");
     }
-}
-uint64 _GetPgPointer() {
-    return Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG);
 }
 void _LoadGhostsNear(ref@ r) {
     auto args = cast<array<uint>>(r);
-    auto time = args[0];
-    auto nbGhosts = args[1];
     if (g_GhostFinder is null) return;
-    auto wsids = g_GhostFinder.FindAroundTime(time, nbGhosts);
-    for (int i = 0; i < Math::Min(wsids.Length, nbGhosts); i++) {
-        SendEvent_TMGame_Record_Toggle(wsids[i]);
-    }
+    auto wsids = g_GhostFinder.FindAroundTime(args[0], args[1]);
+    for (int i = 0; i < Math::Min(wsids.Length, args[1]); i++) SendEvent_TMGame_Record_Toggle(wsids[i]);
     isLoadingGhosts = false;
 }
 void _LoadingDoneCoro() {
@@ -2919,9 +2890,7 @@ void _LoadingDoneCoro() {
         LoadingGhosts_NbDone = 0;
         LoadingGhosts_NbError = 0;
         LoadingGhosts_NbTotal = 0;
-    } else if (LoadingGhosts_Loading < 0) {
-        warn_every_60_s('calculated negative number of ghost loading coros!');
-    }
+    } else if (LoadingGhosts_Loading < 0) warn_every_60_s('calculated negative number of ghost loading coros!');
 }
 void _OnEnabledOrStart() {
     trace('registering callback & hook');
@@ -2929,38 +2898,17 @@ void _OnEnabledOrStart() {
     MLHook::RegisterMLHook(resetHook, "RaceMenuEvent_NextMap", true);
     MLHook::RegisterMLHook(resetHook, "RaceMenuEvent_Exit", true);
     SetCurrentGhostValues();
-    if (IsSpectatingGhost())
-        g_SaveGhostTab.StartWatchGhostsLoopLoop();
+    if (IsSpectatingGhost()) g_SaveGhostTab.StartWatchGhostsLoopLoop();
 }
 void AddSimpleTooltip(const string&in msg) {
-    if (UI::IsItemHovered()) {
-        UI::SetNextWindowSize(400, 0, UI::Cond::Appearing);
-        UI::BeginTooltip();
-        UI::TextWrapped(msg);
-        UI::EndTooltip();
-    }
-}
-void After_UpdateMTClipCurrTime(CMwNod@ rbx) {
-    if (!GPSScrubbing::Active) return;
-    if (GPSScrubbing::ShouldSetClipPlayerTime()) {
-        if (rbx is null) warn("rbx null");
-        auto clipPlayer = cast<CGameCtnMediaClipPlayer>(rbx);
-        if (clipPlayer is null) warn("clipPlayer null");
-        _debug_AfterUpdateMTClipCurrTime_ClipDebug = Text::Join(GetGhostClipPlayerDebugValues(clipPlayer), " ");
-        ClipPlayer_SetCurrSeconds3(clipPlayer, GPSScrubbing::TakeClipPlayerTimeToSet());
-    }
+    if (!UI::IsItemHovered()) return;
+    UI::SetNextWindowSize(400, 0, UI::Cond::Appearing);
+    UI::BeginTooltip();
+    UI::TextWrapped(msg);
+    UI::EndTooltip();
 }
 void AssertGoodPath(string&in path) {
-    if (path.Length <= 0 || !path.StartsWith("/")) {
-        throw("API Paths should start with '/'!");
-    }
-}
-void CacheLastClipLength(CGameCtnMediaClipPlayer@ player) {
-    if (player is null) return;
-    auto _lastClipLength = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME);
-    if (_lastClipLength > 0.0) {
-        lastClipLength = _lastClipLength;
-    }
+    if (path.Length <= 0 || !path.StartsWith("/")) throw("API Paths should start with '/'!");
 }
 void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, int startTime) {
     g_BlockAllGhostsSetTimeNow = false;
@@ -2968,76 +2916,8 @@ void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, int startTime) {
     ps.Ghosts_SetStartTime(startTime);
     g_BlockAllGhostsSetTimeNow = true;
 }
-Json::Value@ CallLiveApiPath(const string&in path) {
-    AssertGoodPath(path);
-    auto route = NadeoServices::BaseURLLive() + path;
-    NadeoServices::AddAudience("NadeoLiveServices");
-    while (!NadeoServices::IsAuthenticated("NadeoLiveServices")) yield();
-    log_trace("[FetchLiveEndpoint] Requesting: " + route);
-    auto req = NadeoServices::Get("NadeoLiveServices", route);
-    req.Start();
-    while (!req.Finished()) yield();
-    return req.Json();
-}
-void CheckAndSetGameVersionSafe() {
-    if (GameVersionSafe) return;
-    TmGameVersion = GetApp().SystemPlatform.ExeVersion;
-    GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1;
-    KnownSafe = GameVersionSafe;
-    if (GameVersionSafe) return;
-    bool fromOpenplanet = GetStatusFromOpenplanet();
-    trace("Got GameVersionSafe status: " + fromOpenplanet);
-    GameVersionSafe = GameVersionSafe || fromOpenplanet || TmGameVersion == S_SavedOkayGameVersion;
-    if (!GameVersionSafe) WarnBadGameVersion();
-}
 void CheckMLFeedEnabled() {
-    auto mlhook = Meta::GetPluginFromID("MLHook");
-    if (mlhook is null) {
-        NotifyError("MLHook not found. Ghosts++ will not work.");
-        return;
-    }
-    if (!mlhook.Enabled) {
-        NotifyError("MLHook is disabled. Please enable it (toggle it on). Ghosts++ will not work otherwise.");
-        return;
-    }
-}
-void CheckRequiredPermissions() {
-    permissionsOkay = Permissions::ViewRecords() && Permissions::PlayRecords();
-    if (!permissionsOkay) {
-        NotifyWarning("Your edition of the game does not support playing against record ghosts.\n\nThis plugin won't work, sorry :(.");
-        while(true) { sleep(10000); }
-    }
-}
-void CheckUnhookAllRegisteredHooks() {
-    for (uint i = 0; i < unapplyHookFns.Length; i++) {
-        unapplyHookFns[i]();
-    }
-}
-void CheckUnlockTimelinePrompt(uint ghostRaceTime) {
-    if (S_SuppressUnlockTimelinePrompt) return;
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    if (ps is null) return;
-    if (IsTimerUnlocked(ps)) return;
-    if (ghostRaceTime < 90000) return;
-    if (ghostRaceTime < ps.Now + 30000) return;
-    g_ShowUnlockTimerPrompt = true;
-}
-void CheckUpdateAutoUnlockTimelineSolo(CSmArenaRulesMode@ ps, CGameCtnEditor@ editor) {
-    if (!S_AutoUnlockTimelineSolo) return;
-    if (ps is null) return;
-    if (editor !is null) return;
-    if (IsTimerUnlocked(ps)) return;
-    if (ps.UIManager.UIAll.UISequence == 0) return;
-    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish) return;
-    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::UIInteraction) return;
-    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::EndRound) return;
-    if (IsPlayerDriving()) return;
-    if (!IsSpectatingGhost(ps)) return;
-    if (int(ps.Now) < 0) return;
-    if (ps.Now < 3500) return;
-    log_info("Auto-unlocking timeline; ps.Now: " + ps.Now + "; ps.StartTime: " + ps.StartTime + "; ps.UIManager.UIAll.UISequence: " + ps.UIManager.UIAll.UISequence);
-    UnlockPlaygroundTimer(ps);
-    startnew(ManuallyAdvanceScrubberAfterAutoUnlock);
+    if (!Meta::GetPluginFromID("MLHook").Enabled) NotifyError("MLHook is disabled. Please enable it (toggle it on). Ghosts++ will not work otherwise.");
 }
 void CleanupGhostScript(CGameGhostScript@ gs) {
     if (gs is null) return;
@@ -3049,42 +2929,9 @@ void ClearTaskCoro() {
     while (true) {
         yield();
         if (tasksToClear.Length == 0) continue;
-        for (uint i = 0; i < tasksToClear.Length; i++) {
-            tasksToClear[i].Release();
-        }
-        tasksToClear.RemoveRange(0, tasksToClear.Length);
+        for (uint i = 0; i < tasksToClear.Length; i++) tasksToClear[i].Release();
+        tasksToClear = {};
     }
-}
-vec2 ClipPlayer_AdvanceByDelta(CGameCtnMediaClipPlayer@ player, float playbackSpeed = 1.0) {
-    if (player is null) return vec2();
-    auto d = ClipPlayer_GetFrameDelta(player) * playbackSpeed;
-    auto t = ClipPlayer_GetCurrSeconds(player) + d;
-    ClipPlayer_SetCurrSeconds(player, t);
-    return vec2(t, d);
-}
-float ClipPlayer_GetCurrSeconds(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME);
-}
-float ClipPlayer_GetFrameDelta(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_FRAME_DELTA);
-}
-uint ClipPlayer_GetStartTime(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_START_TIME);
-}
-float ClipPlayer_GetTimeSpeed3(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3);
-}
-float ClipPlayer_GetTotalTime(CGameCtnMediaClipPlayer@ player) {
-    return Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME);
-}
-void ClipPlayer_SetCurrSeconds(CGameCtnMediaClipPlayer@ player, float t) {
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
-}
-void ClipPlayer_SetCurrSeconds3(CGameCtnMediaClipPlayer@ player, float t) {
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, t);
-}
-void ClipPlayer_SetStartTime(CGameCtnMediaClipPlayer@ player, uint t) {
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_START_TIME, t);
 }
 void CopiableLabel(const string&in label, const string&in copy, bool useCols = false) {
     bool clicked;
@@ -3103,69 +2950,12 @@ void CopiableLabel(const string&in label, const string&in copy, bool useCols = f
         Notify("Copied: " + copy);
     }
 }
-CGameGhostScript@ CreateGhostScript(CGameCtnGhost@ g) {
-    auto gs = CGameGhostScript();
-    auto gPtr = Dev_GetPointerForNod(g);
-    Dev::SetOffset(gs, 0x18, uint(-1));
-    Dev::SetOffset(gs, 0x1C, uint(0));
-    Dev::SetOffset(gs, 0x20, gPtr);
-    Dev::SetOffset(gs, 0x28, uint64(0));
-    Dev::SetOffset(gs, 0x30, uint64(0));
-    return gs;
-}
 float CSmArenaRules_GetGhostAlpha(CSmArenaRules@ arenaRules) {
     return Dev::GetOffsetFloat(arenaRules, O_CSMARENARULES_MAXGHOSTALPHA);
 }
 void CSmArenaRules_SetGhostAlpha(CSmArenaRules@ arenaRules, float maxGhostAlpha) {
     Dev::SetOffset(arenaRules, O_CSMARENARULES_MAXGHOSTALPHA, maxGhostAlpha);
 }
-string CurrCamLabel() {
-    return tostring(S_SpecCamera);
-}
-CMwNod@ Dev_GetArbitraryNodAt(uint64 ptr) {
-    if (NodPtrs::g_TmpPtrSpace == 0) {
-        NodPtrs::InitializeTmpPointer();
-    }
-    if (ptr == 0) throw('null pointer passed');
-    Dev::SetOffset(NodPtrs::g_TmpSpaceAsNod, 0, ptr);
-    return Dev::GetOffsetNod(NodPtrs::g_TmpSpaceAsNod, 0);
-}
-CMwNod@ Dev_GetNodFromPointer(uint64 ptr) {
-#if WINDOWS_WINE
-    print("get nod from ptr: " + Text::FormatPointer(ptr));
-    if (ptr < 0x1000000 || (IS_MEMORY_ALWAYS_ALIGNED && ptr % 8 != 0) || ptr >> 48 > 0) {
-        print("get nod from ptr failed: " + Text::FormatPointer(ptr));
-        return null;
-    }
-#else
-    if (ptr < 0xFFFFFFFF || (IS_MEMORY_ALWAYS_ALIGNED && ptr % 8 != 0) || ptr >> 48 > 0) {
-        print("get nod from ptr failed: " + Text::FormatPointer(ptr));
-        return null;
-    }
-#endif
-    return Dev_GetArbitraryNodAt(ptr);
-}
-uint64 Dev_GetPointerForNod(CMwNod@ nod) {
-    if (nod is null) throw('nod was null');
-    auto tmpNod = CMwNod();
-    uint64 tmp = Dev::GetOffsetUint64(tmpNod, 0);
-    Dev::SetOffset(tmpNod, 0, nod);
-    uint64 ptr = Dev::GetOffsetUint64(tmpNod, 0);
-    Dev::SetOffset(tmpNod, 0, tmp);
-    return ptr;
-}
-bool Dev_PointerLooksBad(uint64 ptr) {
-    #if WINDOWS_WINE
-        if (ptr < 0x1000000) return true;
-    #else
-        if (ptr < 0x10000000000) return true;
-    #endif
-    if (ptr > 0x40000000000) return true;
-    if (ptr % 8 != 0) return true;
-    if (ptr == 0) return true;
-    return false;
-}
-void dev_trace(const string&in msg) { }
 float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isSpectating, float setProg) {
     auto forcedCamType = ps.UIManager.UIAll.SpectatorForceCameraType;
     UI::BeginDisabled(!isSpectating);
@@ -3182,7 +2972,7 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
     bool rmbCamera = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
     AddSimpleTooltip("While spectating, cycle between cinematic cam, free cam, and the player camera.");
     UI::SameLine();
-    bool clickCycleCams = UI::Button(CurrCamLabel() + "##scrubber-spec-cam", vec2(btnWidth, 0));
+    bool clickCycleCams = UI::Button(tostring(S_SpecCamera) + "##scrubber-spec-cam", vec2(btnWidth, 0));
     AddSimpleTooltip("Force the camera you spectate ghosts with (1, 2, 3) -- does not override mediatracker.");
     if (UI::BeginPopupContextItem("ctx-ghost-cams")) {
         if (UI::MenuItem("None", "", S_SpecCamera == ScrubberSpecCamera::None)) S_SpecCamera = ScrubberSpecCamera::None;
@@ -3220,19 +3010,10 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         if (scrubberMgr.IsPaused) {
             float progDelta = 10.0 * Math::Abs(scrubberMgr.playbackSpeed);
             scrubberMgr.SetPaused(scrubberMgr.pauseAt + progDelta * (stepBack ? -1. : 1.), true);
-        } else {
-            scrubberMgr.SetProgress(scrubberMgr.pauseAt + 5000.0 * Math::Abs(scrubberMgr.playbackSpeed) * (stepBack ? -1. : 1.));
-        }
+        } else scrubberMgr.SetProgress(scrubberMgr.pauseAt + 5000.0 * Math::Abs(scrubberMgr.playbackSpeed) * (stepBack ? -1. : 1.));
     }
-    if (clickCycleCams) {
-        S_SpecCamera =
-            S_SpecCamera == ScrubberSpecCamera::None ? ScrubberSpecCamera::Cam1
-            : S_SpecCamera == ScrubberSpecCamera::Cam1 ? ScrubberSpecCamera::Cam2
-            : S_SpecCamera == ScrubberSpecCamera::Cam2 ? ScrubberSpecCamera::Cam3
-            : S_SpecCamera == ScrubberSpecCamera::Cam3 ? ScrubberSpecCamera::BW
-            : ScrubberSpecCamera::None
-            ;
-    } else if (clickCamera || rmbCamera) {
+    if (clickCycleCams) S_SpecCamera = S_SpecCamera == ScrubberSpecCamera::None ? ScrubberSpecCamera::Cam1 : S_SpecCamera == ScrubberSpecCamera::Cam1 ? ScrubberSpecCamera::Cam2 : S_SpecCamera == ScrubberSpecCamera::Cam2 ? ScrubberSpecCamera::Cam3 : S_SpecCamera == ScrubberSpecCamera::Cam3 ? ScrubberSpecCamera::BW : ScrubberSpecCamera::None;
+    else if (clickCamera || rmbCamera) {
         bool fwd = !rmbCamera;
         auto newCam = forcedCamType;
         if (forcedCamType == 0) newCam = fwd ? 2 : 3;
@@ -3240,13 +3021,8 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         if (forcedCamType == 2) newCam = fwd ? 3 : 0;
         if (forcedCamType >= 3) newCam = fwd ? 0 : 2;
         ps.UIManager.UIAll.SpectatorForceCameraType = lastSetForcedCamera = newCam;
-        if (newCam == 2) {
-            auto gt = GetApp().CurrentPlayground.GameTerminals[0];
-            SetDrivableCamFlag(gt, false);
-        }
-    } else if (clickSetOffset) {
-        startnew(UpdateGhostsSetOffsets);
-    }
+        if (newCam == 2) SetDrivableCamFlag(GetApp().CurrentPlayground.GameTerminals[0], false);
+    } else if (clickSetOffset) startnew(UpdateGhostsSetOffsets);
     return setProg;
 }
 void DrawGhostOpacityControls(bool compact = false) {
@@ -3261,11 +3037,8 @@ void DrawGhostOpacityControls(bool compact = false) {
 }
 void DrawInputFlag(bool on, const string&in mark) {
     UI::AlignTextToFramePadding();
-    if (on) {
-        UI::Text(mark);
-    } else {
-        UI::TextDisabled("·");
-    }
+    if (on) UI::Text(mark);
+    else UI::TextDisabled("·");
 }
 void DrawInputsForVisId(uint targetVisId) {
     CSceneVehicleVis@[] viss = VehicleState::GetAllVis(GetApp().GameScene);
@@ -3280,19 +3053,14 @@ void DrawInputsForVisId(uint targetVisId) {
     }
     if (found !is null) {
         auto inputsSize = vec2(S_InputsHeight * 2, S_InputsHeight) * ScrubberWindow::screen.y;
-        auto inputsPos = (ScrubberWindow::screen - inputsSize) * vec2(S_InputsPosX, S_InputsPosY);
-        inputsPos += inputsSize;
-        nvg::Translate(inputsPos);
+        nvg::Translate((ScrubberWindow::screen - inputsSize) * vec2(S_InputsPosX, S_InputsPosY) + inputsSize);
         Inputs::DrawInputs(found.AsyncState, inputsSize);
         nvg::ResetTransform();
     }
 }
 void DrawInputsRow(GhostInputRow@ row) {
     UI::TableNextRow();
-    if (row !is null && row.IsCheckpoint) {
-        vec4 bg = row.isFinish ? vec4(0.75f, 0.28f, 0.28f, 0.45f) : vec4(0.25f, 0.48f, 0.85f, 0.40f);
-        UI::TableSetBgColor(UI::TableBgTarget::RowBg0, bg);
-    }
+    if (row !is null && row.IsCheckpoint) UI::TableSetBgColor(UI::TableBgTarget::RowBg0, row.isFinish ? vec4(0.75f, 0.28f, 0.28f, 0.45f) : vec4(0.25f, 0.48f, 0.85f, 0.40f));
     UI::TableNextColumn();
     if (row is null) {
         TextATFP("--");
@@ -3334,62 +3102,38 @@ bool DrawResetButton(float btnWidth) {
     return UI::Button(Icons::Refresh + "##scrubber-toggle", vec2(btnWidth, 0));
 }
 void DrawScrubber() {
-    if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown()) return;
-    if (!S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
+    if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
     auto app = GetApp();
     auto cp = cast<CSmArenaClient>(app.CurrentPlayground);
-    if (cp is null) return;
-    if (IsPauseMenuOpen()) return;
+    if (cp is null || IsPauseMenuOpen()) return;
     if (GPSScrubbing::Active) {
         GPSScrubbing::DrawScrubber();
         return;
     }
     auto ps = cast<CSmArenaRulesMode>(app.PlaygroundScript);
     if (ps is null) return;
-    if (S_AutoUnlockTimelineSolo) CheckUpdateAutoUnlockTimelineSolo(ps, app.Editor);
+    if (S_AutoUnlockTimelineSolo) {
+        if (!S_AutoUnlockTimelineSolo || ps is null || app.Editor !is null || IsTimerUnlocked(ps) || ps.UIManager.UIAll.UISequence == 0 || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::UIInteraction || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::EndRound || IsPlayerDriving() || !IsSpectatingGhost(ps) || int(ps.Now) < 0 || ps.Now < 3500) return;
+        log_info("Auto-unlocking timeline; ps.Now: " + ps.Now + "; ps.StartTime: " + ps.StartTime + "; ps.UIManager.UIAll.UISequence: " + ps.UIManager.UIAll.UISequence);
+        UnlockPlaygroundTimer(ps);
+        startnew(ManuallyAdvanceScrubberAfterAutoUnlock);
+    }
     bool isSpectating = IsSpectatingGhost();
     auto player = cp.Players.Length > 0 ? cast<CSmPlayer>(cp.Players[0]) : null;
     auto playerStartTime = player !is null ? player.StartTime : 0;
-    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish) return;
-    if (UI::CurrentActionMap() == "MenuInputsMap") return;
+    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
     ScrubberWindow::BeforeRender();
-    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (
-        int(app.InputPort.MouseVisibility) == 0
-        && Within(UI::GetMousePos() / UI::GetScale(), vec4(ScrubberWindow::pos, ScrubberWindow::size))
-    )) {
-        lastHover = Time::Now;
-    }
-    bool showBeforeStart = S_ShowScrubberBeforeStart && (
-        (int(ps.StartTime) - ps.Now) > 0
-        || uint(playerStartTime) > ps.Now
-    );
-    bool showScrubber = isSpectating || showBeforeStart || (Time::Now - lastHover) < S_HoverHideDelay;
+    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(app.InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(ScrubberWindow::pos, ScrubberWindow::size)))) lastHover = Time::Now;
     auto @mgr = GhostClipsMgr::Get(app);
-    showScrubber = showScrubber && scrubberMgr !is null;
-    showScrubber = showScrubber && mgr !is null;
-    if (!showScrubber) {
+    if (!((isSpectating || S_ShowScrubberBeforeStart && (int(ps.StartTime) - ps.Now > 0 || uint(playerStartTime) > ps.Now) || Time::Now - lastHover < S_HoverHideDelay) && scrubberMgr !is null && mgr !is null)) {
         UI::PopFont();
         return;
     }
-    auto nbGhosts = mgr.Ghosts.Length;
-    bool showInputs = isSpectating && S_ShowInputsWhileSpectatingGhosts
-        && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)
-        && (!S_HideInputsIfOnlyGhost || nbGhosts > 1)
-        && nbGhosts > 0 && ps !is null;
-    if (showInputs) {
-        auto instId = GetCurrentlySpecdGhostInstanceId(ps);
-        auto g = GhostClipsMgr::GetGhostFromInstanceId(mgr, instId);
+    if (isSpectating && S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden) && (!S_HideInputsIfOnlyGhost || mgr.Ghosts.Length > 1) && mgr.Ghosts.Length > 0 && ps !is null) {
+        auto g = GhostClipsMgr::GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(ps));
         if (g !is null) {
             auto ghostVisId = Dev::GetOffsetUint32(g, 0x0);
-            if (ghostVisId < 0x0F000000 && ghostVisId & 0x04000000 != 0) {
-#if DEPENDENCY_DASHBOARD && ENABLE_NEW_DASHBOARD
-                if (Meta::GetPluginFromID("Dashboard").Enabled) {
-                    Dashboard::InformCurrentEntityId(ghostVisId);
-                }
-#else
-                DrawInputsForVisId(ghostVisId);
-#endif
-            }
+            if (ghostVisId < 0x0F000000 && ghostVisId & 0x04000000 != 0) DrawInputsForVisId(ghostVisId);
         }
     }
     bool drawAdvOnTop = S_ForceShowAdvOnTop || (ScrubberWindow::pos.y + (ScrubberWindow::ySize * 2.) / UI::GetScale() > ScrubberWindow::screen.y);
@@ -3763,7 +3507,7 @@ void LoadFonts() {
 }
 void LoadGhostsNear(uint time, uint nbGhosts) {
     isLoadingGhosts = true;
-    startnew(_LoadGhostsNear, array<uint> = {time, nbGhosts});
+    startnew(_LoadGhostsNear, array<uint> = { time, nbGhosts });
 }
 void LoadingGhosts_GhostDone(uint nbGhosts) {
     LoadingGhosts_NbDone += nbGhosts;
@@ -3816,16 +3560,12 @@ void ManuallyAdvanceScrubberAfterAutoUnlock() {
     for (; i < 100; i++) {
         yield();
         if (scrubberMgr is null) return;
-        if (scrubberMgr.pauseAt > 200.0 && scrubberMgr.pauseAt > prog && scrubberMgr.pauseAt != startProg) {
-            dev_trace("ManuallyAdvanceScrubberAfterAutoUnlock:breaking since pauseAt advanced: " + scrubberMgr.pauseAt);
-            break;
-        }
+        if (scrubberMgr.pauseAt > 200.0 && scrubberMgr.pauseAt > prog && scrubberMgr.pauseAt != startProg) break;
         UpdateMaxScrubberTime();
         scrubberMgr.SetProgress((prog += g_DT), false);
         if (i > 20 && prog > 1000.0) break;
     }
     _MASAAU_Running = false;
-    dev_trace("ManuallyAdvanceScrubberAfterAutoUnlock: i=" + i + ", after auto-unlock; scrubberMgr.pauseAt: " + scrubberMgr.pauseAt + "; prog: " + prog + "; startProg: " + startProg);
 }
 void MapCoro() {
     s_currMap = CurrentMap;
@@ -3974,7 +3714,8 @@ void SetDrivableCamFlag(CGameTerminal@ gt, bool canDrive) {
 }
 void SetGhostClipPlayerPaused(CGameCtnMediaClipPlayer@ player, float timestamp) {
     if (player is null) return;
-    CacheLastClipLength(player);
+    auto _lastClipLength = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME);
+    if (_lastClipLength > 0.0) lastClipLength = _lastClipLength;
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, timestamp);
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, timestamp);
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TOTAL_TIME, float(-100.0));
@@ -4047,7 +3788,7 @@ void Unload() {
     MLHook::UnregisterMLHooksAndRemoveInjectedML();
     trace('unloading ghosts++ #3 done');
     EngineSounds::Unapply();
-    CheckUnhookAllRegisteredHooks();
+    for (uint i = 0; i < unapplyHookFns.Length; i++) unapplyHookFns[i]();
 }
 void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
     if (IsTimerUnlocked(ps)) return;
@@ -4195,7 +3936,7 @@ bool _Ghosts_SetStartTime(CMwStack&in stack, CMwNod@ nod) {
             warn("blocking ghost SetStartTime Now" + (isNearlyNow ? "-1" : ""));
             lastBlockedSetStartTimeNow = Time::Now;
             return false;
-        } else dev_trace("ghost SetStartTime not Now: " + ghostStartTime + " / " + ps.Now);
+        }
     }
     if (g_BlockNextGhostsSetTimeAny && Time::Now > allowSetStartTimeNow_BeforeEq) {
         warn("blocking ghost SetStartTime any: " + ghostStartTime);
@@ -4241,7 +3982,6 @@ bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
     }
     auto ghostInstId = stack.CurrentId(0);
     if (lastSpectatedGhostInstanceId.Value == ghostInstId.Value) {
-        dev_trace("SetForcedTarget_Ghost called for same ghost instance id; ignoring but applying last SpectatorForceCameraType");
         auto uiAll = cast<CGamePlaygroundUIConfig>(nod);
         if (uiAll !is null) uiAll.SpectatorForceCameraType = lastSetForcedCamera;
     }
@@ -4253,8 +3993,20 @@ bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
     lastSpectatedGhostInstanceId = ghostInstId;
     lastSpectatedGhostRaceTime = ghost is null ? 0 : ghost.GhostModel.RaceTime;
     g_SaveGhostTab.StartWatchGhostsLoopLoop();
-    if (lastSpectatedGhostRaceTime > 0) CheckUnlockTimelinePrompt(lastSpectatedGhostRaceTime);
+    if (lastSpectatedGhostRaceTime > 0 && !S_SuppressUnlockTimelinePrompt) {
+        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+        if (ps !is null && !IsTimerUnlocked(ps) && lastSpectatedGhostRaceTime >= 90000 && lastSpectatedGhostRaceTime >= ps.Now + 30000) g_ShowUnlockTimerPrompt = true;
+    }
     return true;
+}
+void After_UpdateMTClipCurrTime(CMwNod@ rbx) {
+    if (!GPSScrubbing::Active) return;
+    if (GPSScrubbing::ShouldSetClipPlayerTime()) {
+        if (rbx is null) warn("rbx null");
+        auto clipPlayer = cast<CGameCtnMediaClipPlayer>(rbx);
+        if (clipPlayer is null) warn("clipPlayer null");
+        Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_CURR_TIME3, GPSScrubbing::TakeClipPlayerTimeToSet());
+    }
 }
 namespace Cache {
     dictionary     Favorites;
@@ -4675,7 +4427,12 @@ namespace GhostClipsMgr {
     const uint16 O_GhostClipsMgr_ClipPlayer2 = O_GhostClipsMgr_ClipPlayer1 + 0x20;
     vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 1.0) {
         auto mainClip = GetMainClipPlayer(mgr);
-        return mainClip !is null ? ClipPlayer_AdvanceByDelta(mainClip, playbackSpeed) : ClipPlayer_AdvanceByDelta(GetPBClipPlayer(mgr), playbackSpeed);
+        auto player = mainClip !is null ? mainClip : GetPBClipPlayer(mgr);
+        if (player is null) return vec2();
+        auto d = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_FRAME_DELTA) * playbackSpeed;
+        auto t = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME) + d;
+        Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
+        return vec2(t, d);
     }
     NGameGhostClips_SMgr@ Get(CGameCtnApp@ app) {
         if (app.GameScene is null) return null;
@@ -4741,7 +4498,7 @@ namespace GhostClipsMgr {
         auto tmp = GetMainClipPlayer(mgr);
         if (tmp is null) @tmp = GetPBClipPlayer(mgr);
         if (tmp is null) return;
-        auto totalTime = ClipPlayer_GetTotalTime(tmp);
+        auto totalTime = Dev::GetOffsetFloat(tmp, O_GHOSTCLIPPLAYER_TOTAL_TIME);
         if (totalTime < 0.0) totalTime = lastClipLength;
         SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
         SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
@@ -4834,7 +4591,7 @@ namespace GPSScrubbing {
         if (!S_EnableGPSScrubbing || !CheckMapHasGPS(app.RootMap) || !IsPlayerDriving()) return false;
         auto clipPlayer = GetCurrPgMediaClipPlayer(app);
         if (clipPlayer is null || clipPlayer.Clip is null) return false;
-        if (ClipPlayer_GetTimeSpeed3(clipPlayer) == 0.0) {
+        if (Dev::GetOffsetFloat(clipPlayer, O_GHOSTCLIPPLAYER_TIME_SPEED_3) == 0.0) {
             _SetActiveClip(null);
             return false;
         }
@@ -4924,7 +4681,7 @@ namespace GPSScrubbing {
         return false;
     }
     void DrawGpsScrubber_Inner(CGameCtnMediaClipPlayer@ clipPlayer) {
-        double startTime = ClipPlayer_GetStartTime(clipPlayer);
+        double startTime = Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
         uint pgNow = Network_GetPlaygroundTime();
         double t = pgNow - startTime;
         float scrubberWidth = UI::GetContentRegionAvail().x;
@@ -4943,7 +4700,7 @@ namespace GPSScrubbing {
             auto setProgUint = uint(setProg);
             if (setProgUint > pgNow) setProgUint = pgNow;
             auto newStartTime = pgNow - setProgUint;
-            ClipPlayer_SetStartTime(clipPlayer, newStartTime);
+            Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, newStartTime);
             GPSScrubbing::RequestSetClipPlayerTime(setProg / 1000.0);
         }
     }
@@ -5055,7 +4812,16 @@ namespace Live {
     Json::Value@ GetMapRecords(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length = 5, uint offset = 0) {
         string qParams = onlyWorld ? "?onlyWorld=true" : "";
         if (onlyWorld) qParams += "&" + LengthAndOffset(length, offset);
-        return CallLiveApiPath("/api/token/leaderboard/group/" + seasonUid + "/map/" + mapUid + "/top" + qParams);
+        auto path = "/api/token/leaderboard/group/" + seasonUid + "/map/" + mapUid + "/top" + qParams;
+        AssertGoodPath(path);
+        auto route = NadeoServices::BaseURLLive() + path;
+        NadeoServices::AddAudience("NadeoLiveServices");
+        while (!NadeoServices::IsAuthenticated("NadeoLiveServices")) yield();
+        log_trace("[FetchLiveEndpoint] Requesting: " + route);
+        auto req = NadeoServices::Get("NadeoLiveServices", route);
+        req.Start();
+        while (!req.Finished()) yield();
+        return req.Json();
     }
     Json::Value@ GetMapRecordsMeat(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length = 5, uint offset = 0) {
         return GetMapRecords(seasonUid, mapUid, onlyWorld, length, offset)['tops'][0]['top'];
