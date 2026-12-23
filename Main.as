@@ -198,7 +198,7 @@ string get_CurrentMap() {
 int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
         _o_gcp_consts_off = int16(O_GHOSTCLIPPLAYER_EDMEDIATRACKS) - 0x58;
-        if (TmGameVersion.Length == 0) TmGameVersion = GetGameExeVersion();
+        if (TmGameVersion.Length == 0) TmGameVersion = GetApp().SystemPlatform.ExeVersion;
         warn("Adjusting GCP consts offset for version since >= 24-6-20: " + TmGameVersion + "; new offset: " + _o_gcp_consts_off);
         warn("O_GHOSTCLIPPLAYER_CURR_TIME: " + Text::Format("0x%04x", O_GHOSTCLIPPLAYER_CURR_TIME));
     }
@@ -219,10 +219,9 @@ uint16 get_O_GHOSTCLIPPLAYER_IS_PLAYING()       { return 0x30C + O_GCP_CONSTS_OF
 uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME3()       { return 0x328 + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_FRAME_DELTA2()     { return 0x32C + O_GCP_CONSTS_OFF; }
 int get_PlayerPBTime() {
-    auto app = GetApp();
-    if (app.RootMap is null) return -1;
-    auto scoreMgr = GetScoreMgr(app);
-    return (scoreMgr is null) ? -1 : scoreMgr.Map_GetRecord_v2(UserId, app.RootMap.EdChallengeId, "PersonalBest", "", "TimeAttack", "");
+    if (GetApp().RootMap is null) return -1;
+    auto scoreMgr = GetApp().Network.ClientManiaAppPlayground is null ? null : GetApp().Network.ClientManiaAppPlayground.ScoreMgr;
+    return scoreMgr is null ? -1 : scoreMgr.Map_GetRecord_v2(UserId, GetApp().RootMap.EdChallengeId, "PersonalBest", "", "TimeAttack", "");
 }
 MwId get_UserId() {
     auto userMgr = GetApp().Network.ClientManiaAppPlayground.UserMgr;
@@ -522,7 +521,7 @@ class DebugLaunchedPbGhostTab : Tab {
         auto pbGhost = Ghosts_PP::GetLaunchedCpGhost(mgr);
         UI::Columns(2);
         DrawValLabel(ix, "PB Ghost Index");
-        DrawValLabel(FmtHexUint32(instanceId), "PB Ghost InstanceId");
+        DrawValLabel(Text::Format("%08x", uint(instanceId)), "PB Ghost InstanceId");
         DrawValLabel(pbGhost !is null, "PB Ghost not null");
         UI::Columns(1);
     }
@@ -1395,7 +1394,9 @@ class HttpServer {
             resp.status = 500;
             resp.body = "Exception: " + getExceptionInfo();
         }
-        string respHdrsStr = FormatHeaders(resp.headers);
+        auto keys = resp.headers.GetKeys();
+        for (uint i = 0; i < keys.Length; i++) keys[i] += keys[i].ToLower().Contains("authorization") ? ": <auth omitted>" : ": " + string(resp.headers[keys[i]]);
+        string respHdrsStr = Text::Join(keys, "\r\n");
         string fullResponse = httpVersion + " " + resp.status + " " + resp.StatusMsgText() + "\r\n" + respHdrsStr;
         fullResponse += "\r\n\r\n" + resp.body;
         auto respBuf = MemoryBuffer();
@@ -3294,9 +3295,9 @@ void DrawInputsRow(GhostInputRow@ row) {
     UI::TableNextColumn();
     DrawInputFlag(c.Horn, "H");
     UI::TableNextColumn();
-    TextATFP(FormatInputRespawn(c));
+    TextATFP(c is null ? "" : (c.Respawn ? "R" : "") + (c.SecondaryRespawn ? (c.Respawn ? "+S" : "S") : ""));
     UI::TableNextColumn();
-    TextATFP(FormatInputMouse(c));
+    TextATFP((c is null || c.MouseX == 0 && c.MouseY == 0) ? "" : tostring(c.MouseX) + ", " + c.MouseY);
     UI::TableNextColumn();
     TextATFP(tostring(c.Tick));
     UI::TableNextColumn();
@@ -3375,8 +3376,7 @@ void DrawScrubber() {
         double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
         lastDraw_StartTime = uint(startTime);
         double t = (double(ps.Now) - startTime) + double(scrubberMgr.subSecondOffset);
-        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., ScrubberWindow::screen.x), 0., 1.))
-            * (GetCurrFontSize() / 16.) * UI::GetScale();
+        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., ScrubberWindow::screen.x), 0., 1.)) * (GetCurrFontSize() / 16.) * UI::GetScale();
         auto btnWidthFull = btnWidth + ScrubberWindow::spacing.x;
         float setProg = scrubberMgr.pauseAt;
         if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
@@ -3528,7 +3528,7 @@ void DrawValLabel(bool v, const string&in l) {
 }
 void EnsureGameVersionCompatibility() {
     if (GameVersionSafe) return;
-    TmGameVersion = GetGameExeVersion();
+    TmGameVersion = GetApp().SystemPlatform.ExeVersion;
     GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1;
     KnownSafe = GameVersionSafe;
     if (GameVersionSafe) return;
@@ -3564,82 +3564,48 @@ Json::Value@ FetchLiveEndpoint(const string&in route) {
     log_trace("[FetchLiveEndpoint] Requesting: " + route);
     auto req = NadeoServices::Get("NadeoLiveServices", route);
     req.Start();
-    while (!req.Finished()) { yield(); }
-    return Json::Parse(req.String());
+    while (!req.Finished()) yield();
+    return req.Json();
 }
 ManagerDesc@ FindManager(uint wantedTypeId) {
-    auto app = GetApp();
-    if (app.GameScene is null) return null;
+    if (GetApp().GameScene is null) return null;
     auto mgrsListOff = O_ISceneVis_HackScene - 0x18;
-    auto mgrs = Dev::GetOffsetNod(app.GameScene, mgrsListOff);
+    auto mgrs = Dev::GetOffsetNod(GetApp().GameScene, mgrsListOff);
     if (mgrs is null) return null;
-    auto mgrCount = Dev::GetOffsetUint32(app.GameScene, mgrsListOff + 0x8);
+    auto mgrCount = Dev::GetOffsetUint32(GetApp().GameScene, mgrsListOff + 0x8);
     for (uint i = 0; i < mgrCount; i++) {
         auto typeId = Dev::GetOffsetUint32(mgrs, i * 0x18);
         if (typeId != wantedTypeId) continue;
-        auto ptr = Dev::GetOffsetUint64(mgrs, i * 0x18 + 0x8);
-        auto mgrIx = Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10);
         auto ty = Reflection::GetType(typeId);
-        auto name = (ty is null ? "Unknown" : ty.Name) + " ("+Text::Format("%08x", typeId)+")";
-        return ManagerDesc(name, typeId, ptr, mgrIx);
+        return ManagerDesc((ty is null ? "Unknown" : ty.Name) + " (" + Text::Format("%08x", typeId) + ")", typeId, Dev::GetOffsetUint64(mgrs, i * 0x18 + 0x8), Dev::GetOffsetUint32(mgrs, i * 0x18 + 0x10));
     }
     return null;
-}
-string FmtHexUint32(uint v) {
-    return Text::Format("%08x", v);
 }
 void ForceGhostAlphaLoop() {
     auto app = GetApp();
     while (true) {
         yield();
         if (!S_GhostOpacityOverrideOnline && !S_SetGhostAlphaTo1) {
-            sleep(91); continue;
+            sleep(91);
+            continue;
         }
         if (app.PlaygroundScript !is null) {
-            if (S_SetGhostAlphaTo1) {
-                cast<CSmArenaRulesMode>(app.PlaygroundScript).Ghosts_SetMaxAlpha(S_GhostOpacitySolo);
-            }
-            sleep(131); continue;
+            if (S_SetGhostAlphaTo1) cast<CSmArenaRulesMode>(app.PlaygroundScript).Ghosts_SetMaxAlpha(S_GhostOpacitySolo);
+            sleep(131);
+            continue;
         } else if (S_GhostOpacityOverrideOnline && app.CurrentPlayground !is null) {
-            auto net = app.Network;
-            auto si = cast<CTrackManiaNetworkServerInfo>(net.ServerInfo);
-            if (!IsTimeAttackDebounced(si)) {
-                sleep(91); continue;
+            if (!IsTimeAttackDebounced(cast<CTrackManiaNetworkServerInfo>(app.Network.ServerInfo))) {
+                sleep(91);
+                continue;
             }
             auto cp = cast<CSmArenaClient>(app.CurrentPlayground);
-            if (cp is null) continue;
-            if (cp.Arena is null) continue;
-            if (cp.Arena.Rules is null) continue;
-            CSmArenaRules_SetGhostAlpha(cp.Arena.Rules, S_GhostOpacityTimeAttack);
+            if (cp !is null && cp.Arena !is null && cp.Arena.Rules !is null) CSmArenaRules_SetGhostAlpha(cp.Arena.Rules, S_GhostOpacityTimeAttack);
         }
     }
-}
-string FormatHeaders(dictionary@ headers) {
-    auto keys = headers.GetKeys();
-    for (uint i = 0; i < keys.Length; i++) {
-        if (keys[i].ToLower().Contains("authorization")) {
-            keys[i] += ": <auth omitted>";
-        } else {
-            keys[i] += ": " + string(headers[keys[i]]);
-        }
-    }
-    return Text::Join(keys, "\r\n");
-}
-string FormatInputMouse(TmInputChange@ c) {
-    if (c is null) return "";
-    if (c.MouseX == 0 && c.MouseY == 0) return "";
-    return "" + c.MouseX + ", " + c.MouseY;
-}
-string FormatInputRespawn(TmInputChange@ c) {
-    if (c is null) return "";
-    string s = "";
-    if (c.Respawn) s += "R";
-    if (c.SecondaryRespawn) s += (s.Length == 0 ? "S" : "+S");
-    return s;
 }
 string FormatInputSlots(TmInputChange@ c) {
     if (c is null) return "";
-    string s = "";
+    string s;
     if (c.ActionSlot1) s += "s1";
     if (c.ActionSlot2) s += "s2";
     if (c.ActionSlot3) s += "s3";
@@ -3683,73 +3649,30 @@ CGameScriptMapSpawn@ GetDefaultMapSpawn(CSmArenaRulesMode@ ps) {
     bool spawnIsMultilap = false;
     CGameScriptMapSpawn@ spawn;
     for (uint i = 0; i < ps.MapLandmarks.Length; i++) {
-        auto lm = ps.MapLandmarks[i];
-        bool isMultilap = lm.Tag == "StartFinish";
-        if (!(lm.Tag == "Spawn" || isMultilap)) continue;
+        bool isMultilap = ps.MapLandmarks[i].Tag == "StartFinish";
+        if (ps.MapLandmarks[i].Tag != "Spawn" && !isMultilap) continue;
         if (isMultilap) {
-            if (lm.PlayerSpawn !is null && lm.Waypoint !is null && lm.Waypoint.IsMultiLap) {
+            if (ps.MapLandmarks[i].PlayerSpawn !is null && ps.MapLandmarks[i].Waypoint !is null && ps.MapLandmarks[i].Waypoint.IsMultiLap) {
                 spawnIsMultilap = true;
-                @spawn = lm.PlayerSpawn;
+                @spawn = ps.MapLandmarks[i].PlayerSpawn;
             }
         } else if (spawn is null || spawnIsMultilap) {
             spawnIsMultilap = false;
-            @spawn = lm.PlayerSpawn;
+            @spawn = ps.MapLandmarks[i].PlayerSpawn;
         }
     }
     return spawn;
 }
-string GetFolderPath(const string&in path) {
-    auto parts = path.Split("/");
-    if (parts.Length < 2) throw("Bad path for getting folder: " + path);
-    parts.RemoveLast();
-    return Text::Join(parts, "/");
-}
-string GetGameExeVersion() {
-    return GetApp().SystemPlatform.ExeVersion;
-}
 string[] GetGhostClipPlayerDebugValues(CGameCtnMediaClipPlayer@ player) {
     if (player is null) return { "not found" };
-    float curTime = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME);
-    float totalTime = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME);
-    uint8 doMotionInterp = Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP);
-    uint8 doDeltaAdvance = Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE);
-    float timeSpeed_33C = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3);
-    float timeSpeed_318 = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_2);
-    float timeSpeed_1B0 = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_1);
-    float isPlayingFlag = Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_IS_PLAYING);
-    return { "totalTime:", tostring(totalTime), "curTime:", tostring(curTime), "doMotionInterp:", tostring(doMotionInterp), "doDeltaAdvance:", tostring(doDeltaAdvance), "1B0: " + timeSpeed_1B0, "318: " + timeSpeed_318, "33C: " + timeSpeed_33C, "CanPause:", tostring(isPlayingFlag) };
-}
-NGameGhostClips_SMgr@ GetGhostClipsMgr(CGameCtnApp@ app) {
-    if (app.GameScene is null) return null;
-    if (GhostClipsMgrOffset == 0) {
-        TryReadingGhostClipsMgrOffset();
-        if (GhostClipsMgrOffset == 0) return null;
-    }
-    auto nod = Dev::GetOffsetNod(app.GameScene, GhostClipsMgrOffset);
-    if (nod is null) return null;
-    return Dev::ForceCast<NGameGhostClips_SMgr@>(nod).Get();
+    return { "totalTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME)), "curTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME)), "doMotionInterp:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP)), "doDeltaAdvance:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE)), "1B0: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_1), "318: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_2), "33C: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3), "CanPause:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_IS_PLAYING)) };
 }
 bool GetGhostVisibility() {
     if (!GameVersionSafe) throw("Call to unsafe dev method");
-    return Dev::GetOffsetUint32(GetSpecialUserProfile(GetApp()), GhostVisOffset) == 1;
-}
-uint GetMwId(const string&in name) {
-    MwId id;
-    id.SetName(name);
-    return id.Value;
-}
-string GetMwIdName(uint id) {
-    return MwId(id).GetName();
+    return Dev::GetOffsetUint32(GetApp().CurrentProfile, GhostVisOffset) == 1;
 }
 uint16 GetOffset(const string&in className, const string&in memberName) {
-    auto ty = Reflection::GetType(className);
-    auto memberTy = ty.GetMember(memberName);
-    return memberTy.Offset;
-}
-uint16 GetOffset(CMwNod@ nod, const string&in memberName) {
-    auto ty = Reflection::TypeOf(nod);
-    auto memberTy = ty.GetMember(memberName);
-    return memberTy.Offset;
+    return Reflection::GetType(className).GetMember(memberName).Offset;
 }
 TmInputChange@[]@ GetProcessedGhostInputData(CGameCtnGhost@ ghost) {
     GhostInputsParser parser(ghost);
@@ -3758,33 +3681,13 @@ TmInputChange@[]@ GetProcessedGhostInputData(CGameCtnGhost@ ghost) {
 }
 GhostBitReader@ GetRawGhostInputDataReader(CGameCtnGhost@ ghost) {
     if (ghost is null) throw("GetRawGhostInputDataReader: null ghost");
-    auto g = DGameCtnGhost(ghost);
-    auto inputs = g.Inputs.GetPlayerInput(0);
-    auto dataPtr = inputs.GetUint64(0x10);
+    auto dataPtr = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).GetUint64(0x10);
     if (dataPtr == 0) throw("ghost has no input data pointer");
     auto data = DGameCtnGhost_PlayerInputData(dataPtr);
     auto ptr = data.BytesPtr;
     uint len = data.BytesLen;
-    if (ptr == 0 || len == 0 || len > 4 * 1024 * 1024) {
-        throw("ghost input data buffer looks invalid (ptr/len)");
-    }
+    if (ptr == 0 || len == 0 || len > 4 * 1024 * 1024) throw("ghost input data buffer looks invalid (ptr/len)");
     return GhostBitReader(ptr, int(len) * 8);
-}
-CGameScoreAndLeaderBoardManagerScript@ GetScoreMgr(CGameCtnApp@ app) {
-    try {
-        return app.Network.ClientManiaAppPlayground.ScoreMgr;
-    } catch { return null; }
-}
-CGameUserProfile@ GetSpecialUserProfile(CGameCtnApp@ app) {
-    if (!GameVersionSafe) throw("Call to unsafe dev method");
-    auto appTy = Reflection::GetType("CTrackMania");
-    auto rootMapM = appTy.GetMember("RootMap");
-    auto off1 = rootMapM.Offset + 0x48;
-    int[] offsets = {off1, 0, SpecialUserProfileOffset, GhostVisOffset};
-    auto fakeNod1 = Dev::GetOffsetNod(app, offsets[0]);
-    auto fakeNod2 = Dev::GetOffsetNod(fakeNod1, offsets[1]);
-    auto nod3 = Dev::GetOffsetNod(fakeNod2, offsets[2]);
-    return cast<CGameUserProfile>(nod3);
 }
 bool GetStatusFromOpenplanet() {
     trace('Version Compat URL: ' + configUrl);
@@ -3836,7 +3739,7 @@ HttpResponse@ HandleGhostUpload(const string&in type, const string&in route, dic
         suffix++;
         if (suffix >= 100) throw("More than 100 replays with the same filename...");
     }
-    string folderPath = GetFolderPath(fullPath);
+    string folderPath = Path::GetDirectoryName(fullPath);
     if (type == "GET")
         try {
             IO::File gfile(fullPath, IO::FileMode::Read);
@@ -4120,7 +4023,7 @@ void SetCurrentGhostValues() {
     }
 }
 void SetDrivableCamFlag(CGameTerminal@ gt, bool canDrive) {
-    if (gt !is null) Dev::SetOffset(gt, GetOffset(gt, "GUIPlayer") + 0x40, canDrive ? 0x0 : 0x1);
+    if (gt !is null) Dev::SetOffset(gt, GetOffset("CGameTerminal", "GUIPlayer") + 0x40, canDrive ? 0x0 : 0x1);
 }
 void SetGhostClipPlayerPaused(CGameCtnMediaClipPlayer@ player, float timestamp) {
     if (player is null) return;
@@ -4205,7 +4108,7 @@ void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
     if (ps is null || cp is null || GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
     auto ghostTime = ps.Now - Math::Max(0, lastSetStartTime);
     uint newNow = ps.Now + UNLOCK_TIMER_AMOUNT;
-    Dev::SetOffset(cp, GetOffset(cp, "PredictionSmooth") + 0x14, newNow);
+    Dev::SetOffset(cp, GetOffset("CSmArenaClient", "PredictionSmooth") + 0x14, newNow);
     if (int(ps.StartTime) >= 0) {
         if (ps.StartTime < UNLOCK_TIMER_AMOUNT) ps.StartTime += UNLOCK_TIMER_AMOUNT;
         setGhostStartTimeNextFrame = newNow - ghostTime;
@@ -4691,7 +4594,7 @@ namespace CameraPolish {
         } else if (entId & 0x04000000 != 0) {
             lastLoc = Dev::ReadIso4(rdx);
             lastFov = Dev::ReadVec2(rdx + 0x30);
-        } else warn_every_60_s("CameraPolish: entId is not valid: " + FmtHexUint32(entId));
+        } else warn_every_60_s("CameraPolish: entId is not valid: " + Text::Format("%08x", entId));
     }
 }
 namespace Core {
@@ -4828,7 +4731,12 @@ namespace GhostClipsMgr {
         return mainClip !is null ? ClipPlayer_AdvanceByDelta(mainClip, playbackSpeed) : ClipPlayer_AdvanceByDelta(GetPBClipPlayer(mgr), playbackSpeed);
     }
     NGameGhostClips_SMgr@ Get(CGameCtnApp@ app) {
-        return GetGhostClipsMgr(app);
+        if (app.GameScene is null) return null;
+        if (GhostClipsMgrOffset == 0) {
+            TryReadingGhostClipsMgrOffset();
+            if (GhostClipsMgrOffset == 0) return null;
+        }
+        return Dev::ForceCast<NGameGhostClips_SMgr@>(Dev::GetOffsetNod(app.GameScene, GhostClipsMgrOffset)).Get();
     }
     uint GetCurrentGhostTime(NGameGhostClips_SMgr@ mgr) {
         if (mgr.Ghosts.Length == 0) return uint(-1);
