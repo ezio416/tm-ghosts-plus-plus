@@ -2325,7 +2325,6 @@ void OnDestroyed() {
     kinematicsControlPatch.Unapply();
     CameraPolish::Hook_CameraUpdatePos.Stop();
     Unload();
-    NodPtrs::Unload();
 }
 void OnDisabled() {
     Unload();
@@ -4364,25 +4363,6 @@ namespace Live {
     }
     Json::Value@ GetMapRecordsMeat(const string&in seasonUid, const string&in mapUid, bool onlyWorld = true, uint length = 5, uint offset = 0) {
         return GetMapRecords(seasonUid, mapUid, onlyWorld, length, offset)['tops'][0]['top'];
-    }
-}
-namespace NodPtrs {
-    uint64 g_TmpPtrSpace = 0;
-    CMwNod@ g_TmpSpaceAsNod;
-    void InitializeTmpPointer() {
-        g_TmpPtrSpace = Dev::Allocate(0x1000, false);
-        auto nod = CMwNod();
-        uint64 tmp = Dev::GetOffsetUint64(nod, 0);
-        Dev::SetOffset(nod, 0, g_TmpPtrSpace);
-        @g_TmpSpaceAsNod = Dev::GetOffsetNod(nod, 0);
-        Dev::SetOffset(nod, 0, tmp);
-    }
-    void Unload() {
-        @g_TmpSpaceAsNod = null;
-        if (g_TmpPtrSpace > 0) {
-            Dev::Free(g_TmpPtrSpace);
-            g_TmpPtrSpace = 0;
-        }
     }
 }
 namespace ScrubberWindow {
