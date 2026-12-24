@@ -149,6 +149,13 @@ string                   TmGameVersion;
 ToggleHook               toggleHook;
 UnapplyHookFn@[]         unapplyHookFns;
 dictionary               warnTracker;
+    vec2  fp;
+    vec2  pos;
+    vec2  screen;
+    vec2  screenScaled;
+    vec2  size;
+    vec2  spacing;
+    float ySize;
 int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
         _o_gcp_consts_off = int16(GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks")) - 0x58;
@@ -2479,8 +2486,23 @@ vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
     return vec2(t, d);
 }
+void AfterWindowEnd() {
+    UI::PopStyleColor(5);
+    UI::PopFont();
+}
 void AssertGoodPath(string&in path) {
     if (path.Length <= 0 || !path.StartsWith("/")) throw("API Paths should start with '/'!");
+}
+void BeforeRender() {
+    UI::PushFont(S_FontSize == Font::Bold ? g_fontBold : S_FontSize == Font::Large ? g_fontLarge : S_FontSize == Font::Larger ? g_fontLarger : S_FontSize == Font::Mono ? g_fontMono : g_fontStd);
+    screen = vec2(Display::GetWidth(), Display::GetHeight());
+    screenScaled = screen / UI::GetScale();
+    spacing = UI::GetStyleVarVec2(UI::StyleVar::ItemSpacing);
+    fp = UI::GetStyleVarVec2(UI::StyleVar::FramePadding);
+    ySize = (UI::GetFrameHeightWithSpacing() + spacing.y + fp.y) / UI::GetScale();
+    pos = (screenScaled - vec2(S_XWidth * screenScaled.x, ySize)) * vec2(S_ScrubberCenterX ? 0.5 : S_XPosRel, S_YPosRel);
+    size = screenScaled * vec2(S_XWidth, 0);
+    size.y = ySize;
 }
 void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, int startTime) {
     g_BlockAllGhostsSetTimeNow = false;
@@ -2623,8 +2645,8 @@ void DrawInputsForVisId(uint targetVisId) {
             break;
         }
     if (found !is null) {
-        auto inputsSize = vec2(S_InputsHeight * 2, S_InputsHeight) * ScrubberWindow::screen.y;
-        nvg::Translate((ScrubberWindow::screen - inputsSize) * vec2(S_InputsPosX, S_InputsPosY) + inputsSize);
+        auto inputsSize = vec2(S_InputsHeight * 2, S_InputsHeight) * screen.y;
+        nvg::Translate((screen - inputsSize) * vec2(S_InputsPosX, S_InputsPosY) + inputsSize);
         if (inputs_padding < 0) inputs_padding = float(Display::GetHeight()) * 0.004;
         vec2 keySize = vec2((inputsSize.x - inputs_padding * 2) / 3, (inputsSize.y - inputs_padding) / 2);
         nvg::Translate(inputsSize * -1);
@@ -2707,8 +2729,8 @@ void DrawScrubber() {
     auto player = cp.Players.Length > 0 ? cast<CSmPlayer>(cp.Players[0]) : null;
     auto playerStartTime = player !is null ? player.StartTime : 0;
     if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
-    ScrubberWindow::BeforeRender();
-    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(app.InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(ScrubberWindow::pos, ScrubberWindow::size)))) lastHover = Time::Now;
+    BeforeRender();
+    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(app.InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(pos, size)))) lastHover = Time::Now;
     auto @mgr = Get(app);
     if (!((isSpectating || S_ShowScrubberBeforeStart && (int(ps.StartTime) - ps.Now > 0 || uint(playerStartTime) > ps.Now) || Time::Now - lastHover < S_HoverHideDelay) && scrubberMgr !is null && mgr !is null)) {
         UI::PopFont();
@@ -2721,17 +2743,17 @@ void DrawScrubber() {
             if (ghostVisId < 0x0F000000 && ghostVisId & 0x04000000 != 0) DrawInputsForVisId(ghostVisId);
         }
     }
-    bool drawAdvOnTop = S_ForceShowAdvOnTop || (ScrubberWindow::pos.y + (ScrubberWindow::ySize * 2.) / UI::GetScale() > ScrubberWindow::screen.y);
-    if (drawAdvOnTop && (showAdvanced || S_AlwaysShowAdv)) ScrubberWindow::pos.y -= (ScrubberWindow::ySize - (ScrubberWindow::spacing.y + ScrubberWindow::fp.y) / UI::GetScale());
-    ScrubberWindow::SetUpWindow();
-    if (UI::Begin("scrubber", ScrubberWindow::WindowFlags)) {
+    bool drawAdvOnTop = S_ForceShowAdvOnTop || (pos.y + (ySize * 2.) / UI::GetScale() > screen.y);
+    if (drawAdvOnTop && (showAdvanced || S_AlwaysShowAdv)) pos.y -= (ySize - (spacing.y + fp.y) / UI::GetScale());
+    SetUpWindow();
+    if (UI::Begin("scrubber", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
         if (!GameVersionSafe) throw("Call to unsafe dev method");
         bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1;
         double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
         lastDraw_StartTime = uint(startTime);
         double t = (double(ps.Now) - startTime) + double(scrubberMgr.subSecondOffset);
-        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., ScrubberWindow::screen.x), 0., 1.)) * ((S_FontSize == Font::Large ? 20. : S_FontSize == Font::Larger ? 26. : 16.) / 16.) * UI::GetScale();
-        auto btnWidthFull = btnWidth + ScrubberWindow::spacing.x;
+        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., screen.x), 0., 1.)) * ((S_FontSize == Font::Large ? 20. : S_FontSize == Font::Larger ? 26. : 16.) / 16.) * UI::GetScale();
+        auto btnWidthFull = btnWidth + spacing.x;
         float setProg = scrubberMgr.pauseAt;
         if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
         if (Math::Abs(t - setProg) > 2.0) log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
@@ -2743,7 +2765,7 @@ void DrawScrubber() {
         UI::SameLine();
         auto nbBtns = 4;
         if (lastLoadedGhostRaceTime == 0 && mgr.Ghosts.Length > 0) lastLoadedGhostRaceTime = mgr.Ghosts[0].GhostModel.RaceTime;
-        float scrubberWidth = (UI::GetCursorPos().x + UI::GetContentRegionAvail().x - btnWidthFull * nbBtns - ScrubberWindow::spacing.x);
+        float scrubberWidth = (UI::GetCursorPos().x + UI::GetContentRegionAvail().x - btnWidthFull * nbBtns - spacing.x);
         UI::SetNextItemWidth(scrubberWidth / UI::GetScale());
         UpdateMaxScrubberTime(ps);
         string labelTime = Time::Format(int64(Math::Max(t, setProg)) + int64(lastSetGhostOffset));
@@ -2793,7 +2815,7 @@ void DrawScrubber() {
         if (Within(UI::GetMousePos(), vec4(UI::GetWindowPos(), UI::GetWindowSize()))) lastHover = Time::Now;
     }
     UI::End();
-    ScrubberWindow::AfterWindowEnd();
+    AfterWindowEnd();
 }
 bool DrawUnlockTimelineButton(CSmArenaRulesMode@ ps) {
     UI::BeginDisabled(IsTimerUnlocked(ps) || IsPlayerDriving());
@@ -3249,6 +3271,23 @@ void SetGhostStartTimeToMatchPlayer() {
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
     if (ps is null || cp is null || cp.Players.Length == 0) return;
     if (cast<CSmPlayer>(cp.Players[0]) !is null) Call_Ghosts_SetStartTime(ps, -1);
+}
+void SetUpWindow() {
+    auto bgCol = UI::GetStyleColor(UI::Col::WindowBg);
+    auto frameBgCol = UI::GetStyleColor(UI::Col::FrameBg);
+    auto frameABgCol = UI::GetStyleColor(UI::Col::FrameBgActive);
+    auto frameHBgCol = UI::GetStyleColor(UI::Col::FrameBgHovered);
+    bgCol.w *= S_ScrubberBgAlpha;
+    frameBgCol.w *= S_ScrubberBgAlpha;
+    frameHBgCol.w *= S_ScrubberBgAlpha;
+    frameABgCol.w *= S_ScrubberBgAlpha;
+    UI::PushStyleColor(UI::Col::WindowBg, bgCol);
+    UI::PushStyleColor(UI::Col::Text, S_TextColor);
+    UI::PushStyleColor(UI::Col::FrameBg, frameBgCol);
+    UI::PushStyleColor(UI::Col::FrameBgActive, frameABgCol);
+    UI::PushStyleColor(UI::Col::FrameBgHovered, frameHBgCol);
+    UI::SetNextWindowSize(int(size.x), 0 /*int(size.y)*/, UI::Cond::Always);
+    UI::SetNextWindowPos(int(pos.x), int(pos.y), UI::Cond::Always);
 }
 bool SortGhosts(const Json::Value@ const&in a, const Json::Value@ const&in b) {
     if (a is null) return false;
@@ -4033,11 +4072,11 @@ namespace GPSScrubbing {
         }
     }
     void DrawScrubber() {
-        ScrubberWindow::BeforeRender();
-        ScrubberWindow::SetUpWindow();
-        if (UI::Begin("gpsscrub", ScrubberWindow::WindowFlags)) DrawGpsScrubber_Inner(GetCurrPgMediaClipPlayer(GetApp()));
+        BeforeRender();
+        SetUpWindow();
+        if (UI::Begin("gpsscrub", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) DrawGpsScrubber_Inner(GetCurrPgMediaClipPlayer(GetApp()));
         UI::End();
-        ScrubberWindow::AfterWindowEnd();
+        AfterWindowEnd();
         if (S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)) {
             auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
             uint visId = gc is null ? 0x0FF00000 : Dev::GetOffsetUint32(gc, 0x2c8);
@@ -4059,46 +4098,4 @@ namespace GPSScrubbing {
         return _clipTimeToSet;
     }
     void Update() { }
-}
-namespace ScrubberWindow {
-    const int WindowFlags = UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize;
-    vec2      fp;
-    vec2      pos;
-    vec2      screen;
-    vec2      screenScaled;
-    vec2      size;
-    vec2      spacing;
-    float     ySize;
-    void AfterWindowEnd() {
-        UI::PopStyleColor(5);
-        UI::PopFont();
-    }
-    void BeforeRender() {
-        UI::PushFont(S_FontSize == Font::Bold ? g_fontBold : S_FontSize == Font::Large ? g_fontLarge : S_FontSize == Font::Larger ? g_fontLarger : S_FontSize == Font::Mono ? g_fontMono : g_fontStd);
-        screen = vec2(Display::GetWidth(), Display::GetHeight());
-        screenScaled = screen / UI::GetScale();
-        spacing = UI::GetStyleVarVec2(UI::StyleVar::ItemSpacing);
-        fp = UI::GetStyleVarVec2(UI::StyleVar::FramePadding);
-        ySize = (UI::GetFrameHeightWithSpacing() + spacing.y + fp.y) / UI::GetScale();
-        pos = (screenScaled - vec2(S_XWidth * screenScaled.x, ySize)) * vec2(S_ScrubberCenterX ? 0.5 : S_XPosRel, S_YPosRel);
-        size = screenScaled * vec2(S_XWidth, 0);
-        size.y = ySize;
-    }
-    void SetUpWindow() {
-        auto bgCol = UI::GetStyleColor(UI::Col::WindowBg);
-        auto frameBgCol = UI::GetStyleColor(UI::Col::FrameBg);
-        auto frameABgCol = UI::GetStyleColor(UI::Col::FrameBgActive);
-        auto frameHBgCol = UI::GetStyleColor(UI::Col::FrameBgHovered);
-        bgCol.w *= S_ScrubberBgAlpha;
-        frameBgCol.w *= S_ScrubberBgAlpha;
-        frameHBgCol.w *= S_ScrubberBgAlpha;
-        frameABgCol.w *= S_ScrubberBgAlpha;
-        UI::PushStyleColor(UI::Col::WindowBg, bgCol);
-        UI::PushStyleColor(UI::Col::Text, S_TextColor);
-        UI::PushStyleColor(UI::Col::FrameBg, frameBgCol);
-        UI::PushStyleColor(UI::Col::FrameBgActive, frameABgCol);
-        UI::PushStyleColor(UI::Col::FrameBgHovered, frameHBgCol);
-        UI::SetNextWindowSize(int(size.x), 0 /*int(size.y)*/, UI::Cond::Always);
-        UI::SetNextWindowPos(int(pos.x), int(pos.y), UI::Cond::Always);
-    }
 }
