@@ -3575,9 +3575,6 @@ void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, floa
     nvg::TextAlign(nvg::Align::Middle | nvg::Align::Center);
     nvg::TextBox(pos.x, pos.y + size.y / 2, size.x, drawPct ? Text::Format("%.0f%%", value * 100.) : text);
 }
-void RequestSetClipPlayerTime(float time) {
-    
-}
 bool RetryGetStatus(uint delay) {
     trace('retrying GetStatusFromOpenplanet in ' + delay + ' ms');
     sleep(delay);
@@ -3783,7 +3780,7 @@ bool _CGSHPI_CloseInGameMenu(CMwStack&in stack) {
     }
     return true;
 }
-bool _Ghost_Add(CMwStack&in stack, CMwNod@ nod) {
+bool _Ghost_Add(CMwStack&in stack, CMwNod@) {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null || ps.Now < 1000) return true;
     if (scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
@@ -3801,7 +3798,7 @@ bool _Ghost_Add(CMwStack&in stack, CMwNod@ nod) {
     startnew(Update_ML_SyncAll);
     return true;
 }
-bool _Ghost_AddWaypointSynced(CMwStack&in stack) {
+bool _Ghost_AddWaypointSynced(CMwStack&in) {
     if (scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
         scrubberMgr.DoUnpause();
         log_trace("Starting DoPause soon b/c _Ghost_AddWaypointSynced");
@@ -3809,7 +3806,7 @@ bool _Ghost_AddWaypointSynced(CMwStack&in stack) {
     }
     return true;
 }
-bool _Ghost_Remove(CMwStack&in stack) {
+bool _Ghost_Remove(CMwStack&in) {
     if (scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
         scrubberMgr.DoUnpause();
         log_trace("Starting DoPause soon b/c _Ghost_Remove");
@@ -3819,7 +3816,7 @@ bool _Ghost_Remove(CMwStack&in stack) {
     allowSetStartTimeNow_BeforeEq = Time::Now + 100;
     return true;
 }
-bool _Ghost_RemoveAll(CMwStack&in stack) {
+bool _Ghost_RemoveAll(CMwStack&in) {
     if (scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
         scrubberMgr.DoUnpause();
         log_trace("Starting DoPause soon b/c _Ghost_RemoveAll");
@@ -3847,12 +3844,12 @@ bool _Ghosts_SetStartTime(CMwStack&in stack, CMwNod@ nod) {
     lastGhostsStartOrSpawnTime = ghostStartTime;
     return true;
 }
-bool _RespawnPlayer(CMwStack&in stack) {
+bool _RespawnPlayer(CMwStack&in) {
     log_warn("RespawnPlayer: resetting scrubber state");
     if (scrubberMgr !is null) scrubberMgr.ResetAll();
     return true;
 }
-bool _SpawnPlayer(CMwStack&in stack, CMwNod@ nod) {
+bool _SpawnPlayer(CMwStack&in, CMwNod@ nod) {
     auto pg = cast<CSmArenaRulesMode>(nod);
     if (pg !is null) {
         lastSpawnTime = pg.Now;
@@ -3869,7 +3866,7 @@ bool _SpawnPlayer(CMwStack&in stack, CMwNod@ nod) {
     startnew(SetGhostStartTimeToMatchPlayer);
     return true;
 }
-bool _Spectator_SetForcedTarget_Clear(CMwStack&in stack) {
+bool _Spectator_SetForcedTarget_Clear(CMwStack&in) {
     if (!g_BlockNextClearForcedTarget) return true;
     warn("Blocking clear forced target");
     g_BlockNextClearForcedTarget = false;
