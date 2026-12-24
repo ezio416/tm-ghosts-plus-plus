@@ -2794,26 +2794,6 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
     }
     return setProg;
 }
-void DrawGpsScrubber_Inner(CGameCtnMediaClipPlayer@ clipPlayer) {
-    auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
-    uint pgNow = pcsapi is null ? 0 : pcsapi.GameTime;
-    double t = pgNow - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
-    float scrubberWidth = UI::GetContentRegionAvail().x;
-    float setWidth = scrubberWidth / UI::GetScale();
-    UI::SetNextItemWidth(setWidth);
-    int64 maxTime = int64(_activeClipDuration * 1000.0);
-    string labelTime = Time::Format(int64(Math::Abs(t)));
-    if (t < 0) labelTime = "-" + labelTime;
-    auto fmtString = labelTime + " / " + Time::Format(maxTime);
-    _lastScrub_t = t;
-    _lastScrub_max = maxTime;
-    auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), fmtString, UI::SliderFlags::NoInput);
-    if (UI::IsItemClicked() || setProg != t) {
-        Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pgNow - ((uint(setProg) > pgNow) ? pgNow : uint(setProg)));
-        _hasClipTimeToSet = true;
-        _clipTimeToSet = setProg / 1000.0;
-    }
-}
 void DrawInputFlag(bool on, const string&in mark) {
     UI::AlignTextToFramePadding();
     if (on) UI::Text(mark);
@@ -2916,29 +2896,56 @@ void DrawPlayerFavButton(const string&in login) {
 }
 void DrawScrubber() {
     if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
-    auto app = GetApp();
-    auto cp = cast<CSmArenaClient>(app.CurrentPlayground);
-    if (cp is null) return;
-    if (GetApp().Network.PlaygroundClientScriptAPI !is null && GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed) return;
+    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
+    if (cp is null || (GetApp().Network.PlaygroundClientScriptAPI !is null && GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed)) return;
     if (GPSScrubbing_Active()) {
-        GPSScrubbing_DrawScrubber();
+        BeforeRender();
+        SetUpWindow();
+        if (UI::Begin("gpsscrub", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
+            auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
+            auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
+            uint pgNow = pcsapi is null ? 0 : pcsapi.GameTime;
+            double t = pgNow - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
+            float scrubberWidth = UI::GetContentRegionAvail().x;
+            float setWidth = scrubberWidth / UI::GetScale();
+            UI::SetNextItemWidth(setWidth);
+            int64 maxTime = int64(_activeClipDuration * 1000.0);
+            string labelTime = Time::Format(int64(Math::Abs(t)));
+            if (t < 0) labelTime = "-" + labelTime;
+            auto fmtString = labelTime + " / " + Time::Format(maxTime);
+            _lastScrub_t = t;
+            _lastScrub_max = maxTime;
+            auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), fmtString, UI::SliderFlags::NoInput);
+            if (UI::IsItemClicked() || setProg != t) {
+                Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pgNow - ((uint(setProg) > pgNow) ? pgNow : uint(setProg)));
+                _hasClipTimeToSet = true;
+                _clipTimeToSet = setProg / 1000.0;
+            }
+        }
+        UI::End();
+        AfterWindowEnd();
+        if (S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)) {
+            auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
+            uint visId = gc is null ? 0x0FF00000 : Dev::GetOffsetUint32(gc, 0x2c8);
+            if (visId < 0x0F000000 && visId & 0x04000000 != 0) DrawInputsForVisId(visId);
+        }
         return;
     }
-    auto ps = cast<CSmArenaRulesMode>(app.PlaygroundScript);
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null) return;
     if (S_AutoUnlockTimelineSolo) {
-        if (!S_AutoUnlockTimelineSolo || ps is null || app.Editor !is null || IsTimerUnlocked(ps) || ps.UIManager.UIAll.UISequence == 0 || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::UIInteraction || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::EndRound || IsPlayerDriving() || !IsSpectatingGhost(ps) || int(ps.Now) < 0 || ps.Now < 3500) return;
+        if (!S_AutoUnlockTimelineSolo || ps is null || GetApp().Editor !is null || IsTimerUnlocked(ps) || ps.UIManager.UIAll.UISequence == 0 || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::UIInteraction || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::EndRound || IsPlayerDriving() || !IsSpectatingGhost(ps) || int(ps.Now) < 0 || ps.Now < 3500) return;
         log_info("Auto-unlocking timeline; ps.Now: " + ps.Now + "; ps.StartTime: " + ps.StartTime + "; ps.UIManager.UIAll.UISequence: " + ps.UIManager.UIAll.UISequence);
         UnlockPlaygroundTimer(ps);
         startnew(ManuallyAdvanceScrubberAfterAutoUnlock);
     }
+    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
     bool isSpectating = IsSpectatingGhost();
     auto player = cp.Players.Length > 0 ? cast<CSmPlayer>(cp.Players[0]) : null;
-    auto playerStartTime = player !is null ? player.StartTime : 0;
-    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
+    int playerStartTime = player !is null ? player.StartTime : 0;
     BeforeRender();
-    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(app.InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(pos, size)))) lastHover = Time::Now;
-    auto @mgr = Get(app);
+    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(GetApp().InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(pos, size)))) lastHover = Time::Now;
+    auto @mgr = Get(GetApp());
     if (!((isSpectating || S_ShowScrubberBeforeStart && (int(ps.StartTime) - ps.Now > 0 || uint(playerStartTime) > ps.Now) || Time::Now - lastHover < S_HoverHideDelay) && scrubberMgr !is null && mgr !is null)) {
         UI::PopFont();
         return;
@@ -3281,18 +3288,6 @@ bool GPSScrubbing_Active() {
     if (clipPlayer.Clip is _activeClip) return _lastActiveClipWasGPS;
     _SetActiveClip(clipPlayer.Clip);
     return _lastActiveClipWasGPS;
-}
-void GPSScrubbing_DrawScrubber() {
-    BeforeRender();
-    SetUpWindow();
-    if (UI::Begin("gpsscrub", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) DrawGpsScrubber_Inner(GetCurrPgMediaClipPlayer(GetApp()));
-    UI::End();
-    AfterWindowEnd();
-    if (S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)) {
-        auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
-        uint visId = gc is null ? 0x0FF00000 : Dev::GetOffsetUint32(gc, 0x2c8);
-        if (visId < 0x0F000000 && visId & 0x04000000 != 0) DrawInputsForVisId(visId);
-    }
 }
 void InitGP() {
     yield(3);
