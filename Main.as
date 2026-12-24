@@ -75,6 +75,10 @@ float                    _lastScrub_t                           = 0;
 bool                     _MASAAU_Running                        = false;
 int16                    _o_gcp_consts_off                      = 0;
 uint                     allowSetStartTimeNow_BeforeEq          = 0;
+float                    defaultSpecialBoostVolume              = -999.9;
+float                    defaultWheelSurfVolume                 = -999.9;
+bool                     EngineSounds_applied;
+vec2                     fp;
 bool                     g_BlockAllGhostsSetTimeNow             = true;
 bool                     g_BlockNextClearForcedTarget;
 bool                     g_BlockNextGhostsSetTimeAny;
@@ -124,6 +128,7 @@ uint                     lastLoadedGhostRaceTime                = 0;
 iso4                     lastLoc;
 nat3                     lastRenderLoadingCounts;
 uint                     lastRenderLoadingInProg                = 0;
+uint                     lastSetEngineSounds                    = 0;
 uint                     lastSetForcedCamera                    = 1;
 uint                     lastSetGhostOffset                     = 0;
 int                      lastSetStartTime                       = 5000;
@@ -142,16 +147,23 @@ MemPatcher               MP_Set338Pattern1                      = MemPatcher("03
 MemPatcher               MP_Set338Pattern2                      = MemPatcher("CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3", { 4 }, { "90 90 90 90 90 90 90 90" });
 vec2                     pendingScroll;
 bool                     permissionsOkay                        = false;
+vec2                     pos;
 bool                     requestEnded                           = true;
 bool                     requestStarted                         = true;
 ResetHook                resetHook;
 uint                     retries                                = 0;
 bool                     S_AutoUnlockTimelineSolo               = false;
 string                   s_currMap;
+vec2                     screen;
+vec2                     screenScaled;
 ScrubberMgr              scrubberMgr;
 HttpServer@              server;
 int                      setGhostStartTimeNextFrame             = 0;
+string                   setVolumeOrigBytes;
+uint64                   setVolumePtr;
 bool                     showAdvanced                           = false;
+vec2                     size;
+vec2                     spacing;
 SpectateHook             spectateHook;
 const Tab@[]@            tabs                                   = { PBTab(), NearTime(), AroundRank(), Intervals(), @g_Favorites, @g_LoadGhostTab, @g_SaveGhostTab, @g_Saved, @g_Players, @g_Medals, @g_DebugTab, @g_DebugClips, @g_ScrubDebug, @g_UrlTab, @g_LeaderboardTab };
 ClearTask@[]             tasksToClear;
@@ -159,13 +171,7 @@ string                   TmGameVersion;
 ToggleHook               toggleHook;
 UnapplyHookFn@[]         unapplyHookFns;
 dictionary               warnTracker;
-    vec2  fp;
-    vec2  pos;
-    vec2  screen;
-    vec2  screenScaled;
-    vec2  size;
-    vec2  spacing;
-    float ySize;
+float                    ySize;
 int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
         _o_gcp_consts_off = int16(GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks")) - 0x58;
@@ -1754,7 +1760,7 @@ class SaveGhostsTab : Tab {
             ps.UIManager.UIAll.ForceSpectator = true;
             ps.UIManager.UIAll.SpectatorForceCameraType = 3;
             ps.UIManager.UIAll.Spectator_SetForcedTarget_Ghost(MwId(id_));
-            if (scrubberMgr !is null && !scrubberMgr.IsStdPlayback) EngineSounds::SetEngineSoundVdBFromSettings_SpawnCoro();
+            if (scrubberMgr !is null && !scrubberMgr.IsStdPlayback) SetEngineSoundVdBFromSettings_SpawnCoro();
         }
         UI::TableNextColumn();
         UI::BeginDisabled(saving.Find(id) >= 0);
@@ -1832,7 +1838,7 @@ class SaveGhostsTab : Tab {
                         scrubberMgr.DoUnpause();
                         trace('DoPause soon because !IsStdPlayback');
                         startnew(CoroutineFunc(scrubberMgr.DoPause));
-                        EngineSounds::SetEngineSoundVdBFromSettings_SpawnCoro();
+                        SetEngineSoundVdBFromSettings_SpawnCoro();
                     }
                     scrubberMgr.SetProgress(0.001);
                 }
@@ -2508,6 +2514,14 @@ void AfterWindowEnd() {
     UI::PopStyleColor(5);
     UI::PopFont();
 }
+bool Apply() {
+    if (EngineSounds_applied) return true;
+    if (setVolumePtr == 0) setVolumePtr = Dev::FindPattern("F3 0F 11 3F F3 0F 11 83 ?? 00 00 00 F3 0F 11 73 ?? E9 ?? ?? ?? ?? 48 8B 03 48 8D 7B ?? BA 00 30 01 10");
+    if (setVolumePtr == 0) return false;
+    setVolumeOrigBytes = Dev::Patch(setVolumePtr, "90 90 90 90");
+    EngineSounds_applied = true;
+    return EngineSounds_applied;
+}
 void AssertGoodPath(string&in path) {
     if (path.Length <= 0 || !path.StartsWith("/")) throw("API Paths should start with '/'!");
 }
@@ -2875,8 +2889,8 @@ void DrawScrubber() {
         UI::EndDisabled();
         bool shouldSoftenEngineSounds = scrubberMgr.IsPaused || scrubberMgr.playbackSpeed <= 0.5 || scrubberMgr.isScrubbing;
         if (shouldSoftenEngineSounds && S_SoftenEngineSounds) {
-            if (EngineSounds::Apply()) EngineSounds::SetEngineSoundVdB_SpawnCoro_Debounced((Math::Clamp(scrubberMgr.playbackSpeed, 0.1, 0.8) - 0.1));
-        } else EngineSounds::Unapply();
+            if (Apply()) SetEngineSoundVdB_SpawnCoro_Debounced((Math::Clamp(scrubberMgr.playbackSpeed, 0.1, 0.8) - 0.1));
+        } else Unapply();
         if (toggleAdv) showAdvanced = !showAdvanced;
         if (showAdvanced || S_AlwaysShowAdv) {
             if (!drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
@@ -3053,6 +3067,20 @@ CMapRecord@[]@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUi
 }
 uint16 GetOffset(const string&in className, const string&in memberName) {
     return Reflection::GetType(className).GetMember(memberName).Offset;
+}
+CPlugSound@ GetSound_SpecialBoostLoop() {
+    auto boostSoundFid = Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/SpecialBoost_Loop.Sound.Gbx");
+    if (boostSoundFid is null) throw("GetSound_SpecialBoostLoop: boostSoundFid is null");
+    auto boostSound = cast<CPlugSound>(Fids::Preload(boostSoundFid));
+    if (boostSound is null) throw("GetSound_SpecialBoostLoop: boostSound is null");
+    return boostSound;
+}
+CPlugSoundSurface@ GetSoundSurf_CommonCarWheels() {
+    auto wheelSurfFid = Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/WheelSurface.SoundSurface.Gbx");
+    if (wheelSurfFid is null) throw("GetSoundSurf_CommonCarWheels: wheelSurfFid is null");
+    auto wheelSurf = cast<CPlugSoundSurface>(Fids::Preload(wheelSurfFid));
+    if (wheelSurf is null) throw("GetSoundSurf_CommonCarWheels: wheelSurf is null");
+    return wheelSurf;
 }
 bool GetStatusFromOpenplanet() {
     trace('Version Compat URL: ' + configUrl);
@@ -3257,7 +3285,7 @@ void MapCoro() {
         for (uint i = 0; i < tabs.Length; i++) tabs[i].OnMapChange();
         if (scrubberMgr is null) return;
         scrubberMgr.ResetAll();
-        EngineSounds::Unapply();
+        Unapply();
     }
 }
 bool MatchFilter(const string&in filter, const string&in text) {
@@ -3369,6 +3397,31 @@ void SetCurrentGhostValues() {
         if (g !is null) lastSpectatedGhostRaceTime = g.GhostModel.RaceTime;
     }
 }
+void SetEngineSoundVdB_SpawnCoro_Debounced(float lerp_t) {
+    if (lastSetEngineSounds + 100 < Time::Now) {
+        lastSetEngineSounds = Time::Now;
+        startnew(SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
+    }
+}
+void SetEngineSoundVdBFromSettings_SpawnCoro() {
+    startnew(SetEngineSoundVolumeDB, S_EngineSoundsDB);
+}
+void SetEngineSoundVolumeDB(double volumeDb) {
+    auto volumeDbF = Math::Clamp(float(volumeDb), -60., 0.);
+    auto audio = GetApp().AudioPort;
+    CAudioSourceEngine@ engineSource;
+    for (uint i = 0; i < audio.Sources.Length; i++) if ((@engineSource = cast<CAudioSourceEngine>(audio.Sources[i])) !is null) engineSource.VolumedB = volumeDbF;
+    auto wheelSurf = GetSoundSurf_CommonCarWheels();
+    if (wheelSurf !is null) {
+        if (defaultWheelSurfVolume < -999.0) defaultWheelSurfVolume = wheelSurf.VolumedB;
+        wheelSurf.VolumedB = volumeDb + defaultWheelSurfVolume;
+    }
+    auto boostSound = GetSound_SpecialBoostLoop();
+    if (boostSound !is null) {
+        if (defaultSpecialBoostVolume < -999.0) defaultSpecialBoostVolume = boostSound.VolumedB;
+        boostSound.VolumedB = volumeDb + defaultSpecialBoostVolume;
+    }
+}
 void SetGhostClipPlayerPaused(CGameCtnMediaClipPlayer@ player, float timestamp) {
     if (player is null) return;
     auto _lastClipLength = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME);
@@ -3432,6 +3485,13 @@ void TextATFP(const string&in text) {
     UI::AlignTextToFramePadding();
     UI::Text(text);
 }
+void Unapply() {
+    if (!EngineSounds_applied) return;
+    if (setVolumePtr == 0) throw("setVolumePtr == 0");
+    Dev::Patch(setVolumePtr, setVolumeOrigBytes);
+    EngineSounds_applied = false;
+    SetEngineSoundVolumeDB(0.0);
+}
 void Unload() {
     if (!GameVersionSafe) return;
     trace('unloading ghosts++ #1 paused');
@@ -3439,7 +3499,7 @@ void Unload() {
     trace('unloading ghosts++ #2 mlhook');
     MLHook::UnregisterMLHooksAndRemoveInjectedML();
     trace('unloading ghosts++ #3 done');
-    EngineSounds::Unapply();
+    Unapply();
     for (uint i = 0; i < unapplyHookFns.Length; i++) unapplyHookFns[i]();
 }
 void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
@@ -3956,68 +4016,6 @@ namespace Cache {
         IO::File f(CACHE_LOGINS_FILE, IO::FileMode::Append);
         f.WriteLine(Json::Write(j));
         f.Close();
-    }
-}
-namespace EngineSounds {
-    bool   applied;
-    float  defaultSpecialBoostVolume = -999.9;
-    float  defaultWheelSurfVolume    = -999.9;
-    uint   lastSetEngineSounds       = 0;
-    string setVolumeOrigBytes;
-    uint64 setVolumePtr;
-    bool Apply() {
-        if (applied) return true;
-        if (setVolumePtr == 0) setVolumePtr = Dev::FindPattern("F3 0F 11 3F F3 0F 11 83 ?? 00 00 00 F3 0F 11 73 ?? E9 ?? ?? ?? ?? 48 8B 03 48 8D 7B ?? BA 00 30 01 10");
-        if (setVolumePtr == 0) return false;
-        setVolumeOrigBytes = Dev::Patch(setVolumePtr, "90 90 90 90");
-        applied = true;
-        return applied;
-    }
-    void SetEngineSoundVdB_SpawnCoro_Debounced(float lerp_t) {
-        if (lastSetEngineSounds + 100 < Time::Now) {
-            lastSetEngineSounds = Time::Now;
-            startnew(EngineSounds::SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
-        }
-    }
-    void SetEngineSoundVdBFromSettings_SpawnCoro() {
-        startnew(EngineSounds::SetEngineSoundVolumeDB, S_EngineSoundsDB);
-    }
-    void SetEngineSoundVolumeDB(double volumeDb) {
-        auto volumeDbF = Math::Clamp(float(volumeDb), -60., 0.);
-        auto audio = GetApp().AudioPort;
-        CAudioSourceEngine@ engineSource;
-        for (uint i = 0; i < audio.Sources.Length; i++) if ((@engineSource = cast<CAudioSourceEngine>(audio.Sources[i])) !is null) engineSource.VolumedB = volumeDbF;
-        auto wheelSurf = GetSoundSurf_CommonCarWheels();
-        if (wheelSurf !is null) {
-            if (defaultWheelSurfVolume < -999.0) defaultWheelSurfVolume = wheelSurf.VolumedB;
-            wheelSurf.VolumedB = volumeDb + defaultWheelSurfVolume;
-        }
-        auto boostSound = GetSound_SpecialBoostLoop();
-        if (boostSound !is null) {
-            if (defaultSpecialBoostVolume < -999.0) defaultSpecialBoostVolume = boostSound.VolumedB;
-            boostSound.VolumedB = volumeDb + defaultSpecialBoostVolume;
-        }
-    }
-    CPlugSound@ GetSound_SpecialBoostLoop() {
-        auto boostSoundFid = Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/SpecialBoost_Loop.Sound.Gbx");
-        if (boostSoundFid is null) throw("GetSound_SpecialBoostLoop: boostSoundFid is null");
-        auto boostSound = cast<CPlugSound>(Fids::Preload(boostSoundFid));
-        if (boostSound is null) throw("GetSound_SpecialBoostLoop: boostSound is null");
-        return boostSound;
-    }
-    CPlugSoundSurface@ GetSoundSurf_CommonCarWheels() {
-        auto wheelSurfFid = Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/WheelSurface.SoundSurface.Gbx");
-        if (wheelSurfFid is null) throw("GetSoundSurf_CommonCarWheels: wheelSurfFid is null");
-        auto wheelSurf = cast<CPlugSoundSurface>(Fids::Preload(wheelSurfFid));
-        if (wheelSurf is null) throw("GetSoundSurf_CommonCarWheels: wheelSurf is null");
-        return wheelSurf;
-    }
-    void Unapply() {
-        if (!applied) return;
-        if (setVolumePtr == 0) throw("setVolumePtr == 0");
-        Dev::Patch(setVolumePtr, setVolumeOrigBytes);
-        applied = false;
-        SetEngineSoundVolumeDB(0.0);
     }
 }
 namespace Ghosts_PP {
