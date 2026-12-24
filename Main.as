@@ -1102,7 +1102,10 @@ class HttpServer {
                                 else {
                                     if (S_ShowSaveNotifications) Notify("Saving ghost to: " + fullPath);
                                     if (!IO::FolderExists(folderPath)) IO::CreateFolder(folderPath, true);
-                                    SaveGhostFile(filename, buf);
+                                    buf.Seek(0);
+                                    IO::File f(GetGhostFilename(filename), IO::FileMode::Write);
+                                    f.Write(buf);
+                                    f.Close();
                                     @resp = HttpResponse(200, fullPath);
                                 }
                             }
@@ -1771,7 +1774,7 @@ class SaveGhostsTab : Tab {
             ps.UIManager.UIAll.ForceSpectator = true;
             ps.UIManager.UIAll.SpectatorForceCameraType = 3;
             ps.UIManager.UIAll.Spectator_SetForcedTarget_Ghost(MwId(id_));
-            if (scrubberMgr !is null && !scrubberMgr.IsStdPlayback) SetEngineSoundVdBFromSettings_SpawnCoro();
+            if (scrubberMgr !is null && !scrubberMgr.IsStdPlayback) startnew(SetEngineSoundVolumeDB, S_EngineSoundsDB);
         }
         UI::TableNextColumn();
         UI::BeginDisabled(saving.Find(id) >= 0);
@@ -1834,7 +1837,9 @@ class SaveGhostsTab : Tab {
         AddLogin(wsid, login, NadeoServices::GetDisplayNameAsync(wsid));
         Ghosts[fileName] = GhostsArr.Length;
         GhostsArr.InsertLast(j);
-        SaveToGhostsCache(j);
+        IO::File f(INDEX_GHOSTS_FILE, IO::FileMode::Append);
+        f.WriteLine(Json::Write(j));
+        f.Close();
         g_Saved.ClearLocalCache();
     }
     void ShowInputs(CGameCtnGhost@ g, GhostInputsSource source = GhostInputsSource::ClipManager, ClearTask@ devTask = null) {
@@ -1866,7 +1871,7 @@ class SaveGhostsTab : Tab {
                         scrubberMgr.DoUnpause();
                         trace('DoPause soon because !IsStdPlayback');
                         startnew(CoroutineFunc(scrubberMgr.DoPause));
-                        SetEngineSoundVdBFromSettings_SpawnCoro();
+                        startnew(SetEngineSoundVolumeDB, S_EngineSoundsDB);
                     }
                     scrubberMgr.SetProgress(0.001);
                 }
@@ -1932,7 +1937,10 @@ class ScrubberMgr {
         log_debug("DoUnpause");
         auto mgr = Get(GetApp());
         if (mgr is null) return;
-        UnpauseClipPlayers(mgr, pauseAt / 1000., float(GetMaxGhostDuration(mgr)) / 1000.);
+        float currTime = pauseAt / 1000.;
+        float totalTime = float(GetMaxGhostDuration(mgr)) / 1000.;
+        SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
+        SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
         unpausedFlag = true;
     }
     void ForceUnpause() {
@@ -2797,17 +2805,13 @@ void DrawGpsScrubber_Inner(CGameCtnMediaClipPlayer@ clipPlayer) {
     string labelTime = Time::Format(int64(Math::Abs(t)));
     if (t < 0) labelTime = "-" + labelTime;
     auto fmtString = labelTime + " / " + Time::Format(maxTime);
-    float t_ms = t;
-    _lastScrub_t = t_ms;
+    _lastScrub_t = t;
     _lastScrub_max = maxTime;
-    auto setProg = UI::SliderFloat("##scrb-gps", t_ms, 0.0, float(maxTime), fmtString, UI::SliderFlags::NoInput);
-    bool startedScrub = UI::IsItemClicked();
-    if (startedScrub || setProg != t_ms) {
-        auto setProgUint = uint(setProg);
-        if (setProgUint > pgNow) setProgUint = pgNow;
-        auto newStartTime = pgNow - setProgUint;
-        Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, newStartTime);
-        RequestSetClipPlayerTime(setProg / 1000.0);
+    auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), fmtString, UI::SliderFlags::NoInput);
+    if (UI::IsItemClicked() || setProg != t) {
+        Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pgNow - ((uint(setProg) > pgNow) ? pgNow : uint(setProg)));
+        _hasClipTimeToSet = true;
+        _clipTimeToSet = setProg / 1000.0;
     }
 }
 void DrawInputFlag(bool on, const string&in mark) {
@@ -2989,7 +2993,11 @@ void DrawScrubber() {
         UI::EndDisabled();
         bool shouldSoftenEngineSounds = scrubberMgr.IsPaused || scrubberMgr.playbackSpeed <= 0.5 || scrubberMgr.isScrubbing;
         if (shouldSoftenEngineSounds && S_SoftenEngineSounds) {
-            if (Apply()) SetEngineSoundVdB_SpawnCoro_Debounced((Math::Clamp(scrubberMgr.playbackSpeed, 0.1, 0.8) - 0.1));
+            if (Apply() && lastSetEngineSounds + 100 < Time::Now) {
+                lastSetEngineSounds = Time::Now;
+                auto lerp_t = Math::Clamp(scrubberMgr.playbackSpeed, 0.1, 0.8) - 0.1;
+                startnew(SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
+            }
         } else Unapply();
         if (toggleAdv) showAdvanced = !showAdvanced;
         if (showAdvanced || S_AlwaysShowAdv) {
@@ -3568,8 +3576,7 @@ void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, floa
     nvg::TextBox(pos.x, pos.y + size.y / 2, size.x, drawPct ? Text::Format("%.0f%%", value * 100.) : text);
 }
 void RequestSetClipPlayerTime(float time) {
-    _hasClipTimeToSet = true;
-    _clipTimeToSet = time;
+    
 }
 bool RetryGetStatus(uint delay) {
     trace('retrying GetStatusFromOpenplanet in ' + delay + ' ms');
@@ -3584,17 +3591,6 @@ bool RetryGetStatus(uint delay) {
 }
 void SaveFavoriteToCache(Json::Value@ j) {
     IO::File f(CACHE_FAVORITES_FILE, IO::FileMode::Append);
-    f.WriteLine(Json::Write(j));
-    f.Close();
-}
-void SaveGhostFile(const string&in key, MemoryBuffer@ buf) {
-    buf.Seek(0);
-    IO::File f(GetGhostFilename(key), IO::FileMode::Write);
-    f.Write(buf);
-    f.Close();
-}
-void SaveToGhostsCache(Json::Value@ j) {
-    IO::File f(INDEX_GHOSTS_FILE, IO::FileMode::Append);
     f.WriteLine(Json::Write(j));
     f.Close();
 }
@@ -3617,15 +3613,6 @@ void SetCurrentGhostValues() {
         auto g = GetGhostFromInstanceId(mgr, lastSpectatedGhostInstanceId.Value);
         if (g !is null) lastSpectatedGhostRaceTime = g.GhostModel.RaceTime;
     }
-}
-void SetEngineSoundVdB_SpawnCoro_Debounced(float lerp_t) {
-    if (lastSetEngineSounds + 100 < Time::Now) {
-        lastSetEngineSounds = Time::Now;
-        startnew(SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
-    }
-}
-void SetEngineSoundVdBFromSettings_SpawnCoro() {
-    startnew(SetEngineSoundVolumeDB, S_EngineSoundsDB);
 }
 void SetEngineSoundVolumeDB(double volumeDb) {
     auto volumeDbF = Math::Clamp(float(volumeDb), -60., 0.);
@@ -3690,17 +3677,10 @@ void SetUpWindow() {
     UI::SetNextWindowSize(int(size.x), 0 /*int(size.y)*/, UI::Cond::Always);
     UI::SetNextWindowPos(int(pos.x), int(pos.y), UI::Cond::Always);
 }
-bool ShouldSetClipPlayerTime() {
-    return _hasClipTimeToSet;
-}
 bool SortGhosts(const Json::Value@ const&in a, const Json::Value@ const&in b) {
     if (a is null) return false;
     if (b is null) return true;
     return (int(a['time']) - int(b['time'])) < 0;
-}
-float TakeClipPlayerTimeToSet() {
-    _hasClipTimeToSet = false;
-    return _clipTimeToSet;
 }
 void TextATFP(const string&in text) {
     UI::AlignTextToFramePadding();
@@ -3735,19 +3715,6 @@ void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
         setGhostStartTimeNextFrame = newNow - ghostTime;
         startnew(SetGhostStartTimeNextFrameAfterUnlock);
     }
-}
-void UnpauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime, float totalTime) {
-    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
-    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
-}
-void UnpauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
-    auto tmp = GetMainClipPlayer(mgr);
-    if (tmp is null) @tmp = GetPBClipPlayer(mgr);
-    if (tmp is null) return;
-    auto totalTime = Dev::GetOffsetFloat(tmp, O_GHOSTCLIPPLAYER_TOTAL_TIME);
-    if (totalTime < 0.0) totalTime = lastClipLength;
-    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
-    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
 }
 void Update_ML_SetGhostLoaded(const string&in wsid) {
     if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
@@ -3952,13 +3919,12 @@ void _OnCameraUpdatePos(uint64 rdx) {
     } else warn_every_60_s("CameraPolish: entId is not valid: " + Text::Format("%08x", entId));
 }
 void After_UpdateMTClipCurrTime(CMwNod@ rbx) {
-    if (!GPSScrubbing_Active()) return;
-    if (ShouldSetClipPlayerTime()) {
-        if (rbx is null) warn("rbx null");
-        auto clipPlayer = cast<CGameCtnMediaClipPlayer>(rbx);
-        if (clipPlayer is null) warn("clipPlayer null");
-        Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_CURR_TIME3, TakeClipPlayerTimeToSet());
-    }
+    if (!GPSScrubbing_Active() || !_hasClipTimeToSet) return;
+    if (rbx is null) warn("rbx null");
+    auto clipPlayer = cast<CGameCtnMediaClipPlayer>(rbx);
+    if (clipPlayer is null) warn("clipPlayer null");
+    _hasClipTimeToSet = false;
+    Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_CURR_TIME3, _clipTimeToSet);
 }
 namespace Ghosts_PP {
     void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, uint startTime) {
