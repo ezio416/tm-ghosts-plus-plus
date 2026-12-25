@@ -1,22 +1,20 @@
-const string   CACHE_LOGINS_FILE                  = IO::FromStorageFolder("player_names.jsons");
-const string   configUrl                          = "https://openplanet.dev/plugin/ghosts-pp/config/version-compat";
-const uint16   GhostInstIdsOffset                 = GetOffset("NGameGhostClips_SMgr", "Ghosts") + 0x10;
-const string[] KnownSafeVersions                  = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
-const uint16   O_APP_GAMECAM                      = GetOffset("CGameCtnApp", "GameScene") + 0x10;
-const uint16   O_CSMARENARULES_MAXGHOSTALPHA      = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
-const uint16   O_GAMECTNAPP_BACKTOMENUCALLED      = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
-const uint16   O_GCP_CONSTS_OFF                   = GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks") - 0x58;
-const uint16   O_GHOSTCLIPPLAYER_CURR_TIME        = 0x1A4 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_DO_MOTION_INTERP = 0x30C + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_TOTAL_TIME       = 0x320 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_TIME_SPEED_3     = 0x324 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE = 0x330 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_FRAME_DELTA      = 0x2F8 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_TIME_SPEED_1     = 0x1A8 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_TIME_SPEED_2     = 0x300 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_START_TIME       = 0x308 + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_IS_PLAYING       = 0x30C + O_GCP_CONSTS_OFF;
-const uint16   O_GHOSTCLIPPLAYER_CURR_TIME3       = 0x328 + O_GCP_CONSTS_OFF;
+const string CACHE_LOGINS_FILE                  = IO::FromStorageFolder("player_names.jsons");
+const uint16 GhostInstIdsOffset                 = GetOffset("NGameGhostClips_SMgr", "Ghosts") + 0x10;
+const uint16 O_APP_GAMECAM                      = GetOffset("CGameCtnApp", "GameScene") + 0x10;
+const uint16 O_CSMARENARULES_MAXGHOSTALPHA      = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
+const uint16 O_GAMECTNAPP_BACKTOMENUCALLED      = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
+const uint16 O_GCP_CONSTS_OFF                   = GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks") - 0x58;
+const uint16 O_GHOSTCLIPPLAYER_CURR_TIME        = 0x1A4 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_DO_MOTION_INTERP = 0x30C + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_TOTAL_TIME       = 0x320 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_3     = 0x324 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE = 0x330 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_FRAME_DELTA      = 0x2F8 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_1     = 0x1A8 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_2     = 0x300 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_START_TIME       = 0x308 + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_IS_PLAYING       = 0x30C + O_GCP_CONSTS_OFF;
+const uint16 O_GHOSTCLIPPLAYER_CURR_TIME3       = 0x328 + O_GCP_CONSTS_OFF;
 [Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                                                                                                      bool               S_ScrubberWhenUIOff               = true;
 [Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                                                                                                                 bool               S_ScrubberWhenOverlayOff          = true;
 [Setting category="Scrubber Size / Pos" name="Center Scrubber (X axis; \\$f80Overrides X Position\\$z)"]                                                                                              bool               S_ScrubberCenterX                 = true;
@@ -94,7 +92,6 @@ int                      g_NvgFont                              = nvg::LoadFont(
 int                      g_NvgFontBold                          = nvg::LoadFont("DroidSans-bold.ttf");
 SaveGhostsTab            g_SaveGhostTab;
 bool                     g_ShowUnlockTimerPrompt                = false;
-bool                     GameVersionSafe                        = false;
 uint16                   GhostClipsMgrOffset                    = 0;
 dictionary               ghostWsidsLoaded;
 dictionary               ghostWsidsLoading;
@@ -102,7 +99,6 @@ FunctionHookHelperAsync@ Hook_CameraUpdatePos                   = FunctionHookHe
 FunctionHookHelper@      Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 8, 0, "After_UpdateMTClipCurrTime", Dev::PushRegisters::SSE, true);
 float                    inputs_padding                         = -1;
 MemPatcher               kinematicsControlPatch                 = MemPatcher("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
-bool                     KnownSafe                              = false;
 uint                     lastBlockedSetStartTimeNow             = 1;
 float                    lastClipLength                         = 1.0;
 uint                     lastDraw_StartTime                     = 0;
@@ -137,7 +133,6 @@ vec2                     pos;
 bool                     requestEnded                           = true;
 bool                     requestStarted                         = true;
 ResetHook                resetHook;
-uint                     retries                                = 0;
 bool                     S_AutoUnlockTimelineSolo               = false;
 string                   s_currMap;
 vec2                     screen;
@@ -150,7 +145,6 @@ bool                     showAdvanced                           = false;
 vec2                     size;
 vec2                     spacing;
 SpectateHook             spectateHook;
-string                   TmGameVersion;
 ToggleHook               toggleHook;
 UnapplyHookFn@[]         unapplyHookFns;
 dictionary               warnTracker;
@@ -827,17 +821,6 @@ class ToggleHook : MLHook::HookMLEventsByType {
     }
 }
 void Main() {
-    TmGameVersion = GetApp().SystemPlatform.ExeVersion;
-    if (!Meta::GetPluginFromID("MLHook").Enabled) NotifyError("MLHook is disabled. Please enable it (toggle it on). Ghosts++ will not work otherwise.");
-    if (!GameVersionSafe) {
-        TmGameVersion = GetApp().SystemPlatform.ExeVersion;
-        if (!(KnownSafe = GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1)) {
-            bool fromOpenplanet = GetStatusFromOpenplanet();
-            trace("Got GameVersionSafe status: " + fromOpenplanet);
-            if (!(GameVersionSafe = GameVersionSafe || fromOpenplanet || TmGameVersion == S_SavedOkayGameVersion)) NotifyWarning("This plugin has not been verified to work properly with this game version (" + TmGameVersion + "), therefore it's currently disabled.\n\nThere's nothing you need to do - checking new game updates is a manual process done by the developer that avoids crashing your game.\n\nTo use the plugin anyway, check the last tab of its settings.", 20000);
-        }
-    }
-    if (!KnownSafe) while (!GameVersionSafe || GetApp().RootMap !is null) yield();
     Meta::StartWithRunContext(Meta::RunContext::BeforeScripts, Loop_BeforeScripts);
     startnew(MapCoro);
     Dev::InterceptProc("CSmArenaRulesMode", "Ghosts_SetStartTime", _Ghosts_SetStartTime);
@@ -884,7 +867,7 @@ void OnSettingsChanged() {
     OnUpdatedGpsScrubbingSetting();
 }
 void Render() {
-    if (!GameVersionSafe || !g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
+    if (!g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
     if (S_DrawLetterboxBars) {
         if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
         if (lbAnimMgr.Update(IsSpectatingGhost())) {
@@ -951,25 +934,6 @@ void RenderEarly() {
 }
 void Update(float dt) {
     g_DT_sec = (g_DT = dt) * 0.001;
-}
-[SettingsTab name="Game Version Check" icon="ExclamationTriangle" order=99]
-void OverrideGameSafetyCheck_Settings() {
-    UI::Text("Game version safe? " + tostring(GameVersionSafe));
-    UI::Text("Check request started: " + tostring(requestStarted));
-    UI::Text("Check request ended: " + tostring(requestEnded));
-    if (!GameVersionSafe) {
-        if (UI::Button("Disable safety features and run anyway")) GameVersionSafe = true;
-        UI::SetItemTooltip("Temporary. Lasts until you restart the game.");
-        if (UI::Button("Disable safety features and run and remember game version")) {
-            GameVersionSafe = true;
-            S_SavedOkayGameVersion = TmGameVersion;
-        }
-        UI::SetItemTooltip("Permanent. Lasts until the game is updated.");
-    }
-    if (GameVersionSafe && S_SavedOkayGameVersion == TmGameVersion && UI::Button("Forget remembered game version")) {
-        S_SavedOkayGameVersion = "";
-        NotifyWarning("Reload plugin!");
-    }
 }
 void _CheckForNameToAddSoon(ref@ r) {
     auto args = cast<string[]>(r);
@@ -1295,7 +1259,6 @@ void DrawScrubber() {
     if (drawAdvOnTop && (showAdvanced || S_AlwaysShowAdv)) pos.y -= (ySize - (spacing.y + fp.y) / UI::GetScale());
     SetUpWindow();
     if (UI::Begin("scrubber", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
-        if (!GameVersionSafe) throw("Call to unsafe dev method");
         bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1;
         double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
         lastDraw_StartTime = uint(startTime);
@@ -1502,26 +1465,6 @@ CPlugSoundSurface@ GetSoundSurf_CommonCarWheels() {
     if (wheelSurf is null) throw("GetSoundSurf_CommonCarWheels: wheelSurf is null");
     return wheelSurf;
 }
-bool GetStatusFromOpenplanet() {
-    trace('Version Compat URL: ' + configUrl);
-    auto req = Net::HttpGet(configUrl);
-    requestStarted = true;
-    requestEnded = false;
-    while (!req.Finished()) yield();
-    if (req.ResponseCode() != 200) {
-        warn('getting plugin enabled status: code: ' + req.ResponseCode() + '; error: ' + req.Error() + '; body: ' + req.String());
-        return RetryGetStatus(2000);
-    }
-    requestEnded = true;
-    try {
-        auto j = Json::Parse(req.String());
-        auto myVer = Meta::ExecutingPlugin().Version;
-        return j[myVer].GetType() != Json::Type::Object ? false : j[myVer].HasKey(TmGameVersion);
-    } catch {
-        warn("exception: " + getExceptionInfo());
-        return RetryGetStatus(2000);
-    }
-}
 bool GPSScrubbing_Active() {
     if (GetApp().RootMap is null) {
         _lastMapMwIdVal = 0;
@@ -1695,17 +1638,6 @@ void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, floa
     nvg::TextAlign(nvg::Align::Middle | nvg::Align::Center);
     nvg::TextBox(pos.x, pos.y + size.y / 2, size.x, drawPct ? Text::Format("%.0f%%", value * 100.) : text);
 }
-bool RetryGetStatus(uint delay) {
-    trace('retrying GetStatusFromOpenplanet in ' + delay + ' ms');
-    sleep(delay);
-    retries++;
-    if (retries > 5) {
-        warn('not retying anymore, too many failures.');
-        return false;
-    }
-    trace('retrying...');
-    return GetStatusFromOpenplanet();
-}
 void SetCurrentGhostValues() {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null) return;
@@ -1794,7 +1726,6 @@ void Unapply() {
     SetEngineSoundVolumeDB(0.0);
 }
 void Unload() {
-    if (!GameVersionSafe) return;
     trace('unloading ghosts++ #1 paused');
     if (scrubberMgr !is null) scrubberMgr.ResetAll();
     trace('unloading ghosts++ #2 mlhook');
