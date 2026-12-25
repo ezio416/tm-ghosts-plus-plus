@@ -11,19 +11,18 @@ const uint16 O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE = 0x330 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_FRAME_DELTA      = 0x2F8 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_START_TIME       = 0x308 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_CURR_TIME3       = 0x328 + O_GCP_CONSTS_OFF;
-[Setting category="Scrubber Size / Pos" name="Show when UI off"]                            bool               S_ScrubberWhenUIOff          = true;
-[Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                       bool               S_ScrubberWhenOverlayOff     = true;
-[Setting category="Scrubber Size / Pos" name="Never hide the scrubber"]                     bool               S_NeverHideScrubber          = false;
-[Setting category="Camera" name="Force Ghost Camera"]                                       ScrubberSpecCamera S_SpecCamera                 = ScrubberSpecCamera::None;
-[Setting category="General" name="Log Level"]                                               LogLevel           S_LogLevel                   = LogLevel::Info;
-[Setting category="General" name="Mute / Soften Engine Sounds when Scrubbing"]              bool               S_SoftenEngineSounds         = true;
-[Setting category="General" name="Volume DB: Engine Sounds when Scrubbing" min=-60 max=0]   float              S_EngineSoundsDB             = -20.;
-[Setting category="General" name="Scrubber Easing: Enable"]                                 bool               S_ApplyScrubEasing           = true;
-[Setting category="General" name="Scrubber Easing: Strength (default: 10)" min=1 max=25]    float              S_ScrubEasingDecay           = 10.0f;
-[Setting category="Ghost Opacity" name="Solo: Set Ghost Opacity?"]                          bool               S_SetGhostAlphaTo1           = false;
-[Setting category="Ghost Opacity" name="Online: Set Ghost Opacity?"]                        bool               S_GhostOpacityOverrideOnline = false;
-[Setting category="Ghost Opacity" name="Ghost Opacity Override (TimeAttack)" min=0 max=1]   float              S_GhostOpacityTimeAttack     = 0.9;
-[Setting category="Ghost Opacity" name="Ghost Opacity Override (Solo)" min=0 max=1]         float              S_GhostOpacitySolo           = 0.9;
+[Setting category="Scrubber Size / Pos" name="Show when UI off"]                          bool               S_ScrubberWhenUIOff          = true;
+[Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                     bool               S_ScrubberWhenOverlayOff     = true;
+[Setting category="Camera" name="Force Ghost Camera"]                                     ScrubberSpecCamera S_SpecCamera                 = ScrubberSpecCamera::None;
+[Setting category="General" name="Log Level"]                                             LogLevel           S_LogLevel                   = LogLevel::Info;
+[Setting category="General" name="Mute / Soften Engine Sounds when Scrubbing"]            bool               S_SoftenEngineSounds         = true;
+[Setting category="General" name="Volume DB: Engine Sounds when Scrubbing" min=-60 max=0] float              S_EngineSoundsDB             = -20.;
+[Setting category="General" name="Scrubber Easing: Enable"]                               bool               S_ApplyScrubEasing           = true;
+[Setting category="General" name="Scrubber Easing: Strength (default: 10)" min=1 max=25]  float              S_ScrubEasingDecay           = 10.0f;
+[Setting category="Ghost Opacity" name="Solo: Set Ghost Opacity?"]                        bool               S_SetGhostAlphaTo1           = false;
+[Setting category="Ghost Opacity" name="Online: Set Ghost Opacity?"]                      bool               S_GhostOpacityOverrideOnline = false;
+[Setting category="Ghost Opacity" name="Ghost Opacity Override (TimeAttack)" min=0 max=1] float              S_GhostOpacityTimeAttack     = 0.9;
+[Setting category="Ghost Opacity" name="Ghost Opacity Override (Solo)" min=0 max=1]       float              S_GhostOpacitySolo           = 0.9;
 CGameCtnMediaClip@       _activeClip;
 float                    _activeClipDuration;
 float                    _clipTimeToSet                         = 0;
@@ -603,7 +602,33 @@ void Render() {
                 startnew(SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
             }
         } else Unapply();
-        setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
+        auto forcedCamType = ps.UIManager.UIAll.SpectatorForceCameraType;
+        bool reset = UI::Button(Icons::Refresh + "##scrubber-toggle", vec2(btnWidth, 0));
+        UI::SameLine();
+        bool clickCamera = UI::Button((forcedCamType == 0 ? Icons::VideoCamera : forcedCamType == 2 ? Icons::Arrows : Icons::Camera) + "##scrubber-toggle-cam", vec2(btnWidth, 0));
+        bool rmbCamera = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
+        UI::SameLine();
+        bool clickCycleCams = UI::Button(tostring(S_SpecCamera) + "##scrubber-spec-cam", vec2(btnWidth, 0));
+        UI::SameLine();
+        S_GhostOpacityOverrideOnline = UI::Checkbox("Set Ghost Opacity", S_GhostOpacityOverrideOnline);
+        UI::SameLine();
+        UI::PushItemWidth(75);
+        UI::BeginDisabled(!S_GhostOpacityOverrideOnline);
+        S_GhostOpacitySolo = UI::SliderFloat("##ghostopac", S_GhostOpacitySolo, 0, 1);
+        UI::EndDisabled();
+        UI::PopItemWidth();
+        if (reset) setProg = 0.0001;
+        if (clickCycleCams) S_SpecCamera = S_SpecCamera == ScrubberSpecCamera::None ? ScrubberSpecCamera::Cam1 : S_SpecCamera == ScrubberSpecCamera::Cam1 ? ScrubberSpecCamera::Cam2 : S_SpecCamera == ScrubberSpecCamera::Cam2 ? ScrubberSpecCamera::Cam3 : S_SpecCamera == ScrubberSpecCamera::Cam3 ? ScrubberSpecCamera::BW : ScrubberSpecCamera::None;
+        else if (clickCamera || rmbCamera) {
+            bool fwd = !rmbCamera;
+            auto newCam = forcedCamType;
+            if (forcedCamType == 0) newCam = fwd ? 2 : 3;
+            if (forcedCamType == 1) newCam = fwd ? 0 : 2;
+            if (forcedCamType == 2) newCam = fwd ? 3 : 0;
+            if (forcedCamType >= 3) newCam = fwd ? 0 : 2;
+            ps.UIManager.UIAll.SpectatorForceCameraType = lastSetForcedCamera = newCam;
+            if (newCam == 2 && GetApp().CurrentPlayground.GameTerminals[0] !is null) Dev::SetOffset(GetApp().CurrentPlayground.GameTerminals[0], GetOffset("CGameTerminal", "GUIPlayer") + 0x40, 0x0);
+        }
         if (startedScrub) scrubberMgr.StartScrubWatcher();
         if (clickTogglePause && !scrubberMgr.isScrubbing) scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
         else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) scrubberMgr.pauseAt = t;
@@ -635,13 +660,6 @@ void _SetActiveClip(CGameCtnMediaClip@ clip) {
     _lastActiveClipWasGPS = CanFindGPSInClip(_activeClip, true);
     _activeClipDuration = 0.0f;
     if (_activeClip !is null) for (uint i = 0; i < _activeClip.Tracks.Length; i++) if (_activeClip.Tracks[i] !is null && _activeClip.Tracks[i].Blocks.Length > 0) _activeClipDuration = Math::Max(_activeClip.Tracks[i].Blocks[_activeClip.Tracks[i].Blocks.Length - 1].End, _activeClipDuration);
-}
-void AddSimpleTooltip(const string&in msg) {
-    if (!UI::IsItemHovered()) return;
-    UI::SetNextWindowSize(400, 0, UI::Cond::Appearing);
-    UI::BeginTooltip();
-    UI::TextWrapped(msg);
-    UI::EndTooltip();
 }
 vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 1.0) {
     auto mainClip = GetMainClipPlayer(mgr);
@@ -706,36 +724,6 @@ bool CanFindGPSInEntityBlock(CGameCtnMediaBlockEntity@ block) {
 bool CanFindInGameMTForGPS(CGameCtnMediaClipGroup@ clipGroup) {
     if (clipGroup !is null) for (uint i = 0; i < clipGroup.Clips.Length; i++) if (clipGroup.Clips[i] !is null && CanFindGPSInClip(clipGroup.Clips[i])) return true;
     return false;
-}
-float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool, float setProg) {
-    auto forcedCamType = ps.UIManager.UIAll.SpectatorForceCameraType;
-    bool reset = UI::Button(Icons::Refresh + "##scrubber-toggle", vec2(btnWidth, 0));
-    UI::SameLine();
-    bool clickCamera = UI::Button((forcedCamType == 0 ? Icons::VideoCamera : forcedCamType == 2 ? Icons::Arrows : Icons::Camera) + "##scrubber-toggle-cam", vec2(btnWidth, 0));
-    bool rmbCamera = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
-    UI::SameLine();
-    bool clickCycleCams = UI::Button(tostring(S_SpecCamera) + "##scrubber-spec-cam", vec2(btnWidth, 0));
-    UI::SameLine();
-    S_GhostOpacityOverrideOnline = UI::Checkbox("Set Ghost Opacity", S_GhostOpacityOverrideOnline);
-    UI::SameLine();
-    UI::PushItemWidth(75);
-    UI::BeginDisabled(!S_GhostOpacityOverrideOnline);
-    S_GhostOpacitySolo = UI::SliderFloat("##ghostopac", S_GhostOpacitySolo, 0, 1);
-    UI::EndDisabled();
-    UI::PopItemWidth();
-    if (reset) setProg = 0.0001;
-    if (clickCycleCams) S_SpecCamera = S_SpecCamera == ScrubberSpecCamera::None ? ScrubberSpecCamera::Cam1 : S_SpecCamera == ScrubberSpecCamera::Cam1 ? ScrubberSpecCamera::Cam2 : S_SpecCamera == ScrubberSpecCamera::Cam2 ? ScrubberSpecCamera::Cam3 : S_SpecCamera == ScrubberSpecCamera::Cam3 ? ScrubberSpecCamera::BW : ScrubberSpecCamera::None;
-    else if (clickCamera || rmbCamera) {
-        bool fwd = !rmbCamera;
-        auto newCam = forcedCamType;
-        if (forcedCamType == 0) newCam = fwd ? 2 : 3;
-        if (forcedCamType == 1) newCam = fwd ? 0 : 2;
-        if (forcedCamType == 2) newCam = fwd ? 3 : 0;
-        if (forcedCamType >= 3) newCam = fwd ? 0 : 2;
-        ps.UIManager.UIAll.SpectatorForceCameraType = lastSetForcedCamera = newCam;
-        if (newCam == 2 && GetApp().CurrentPlayground.GameTerminals[0] !is null) Dev::SetOffset(GetApp().CurrentPlayground.GameTerminals[0], GetOffset("CGameTerminal", "GUIPlayer") + 0x40, 0x0);
-    }
-    return setProg;
 }
 void ForceGhostAlphaLoop() {
     auto app = GetApp();
