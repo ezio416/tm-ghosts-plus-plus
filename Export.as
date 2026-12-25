@@ -6,8 +6,6 @@ namespace Ghosts_PP {
     import NGameGhostClips_SMgr@ GetGhostClipsMgr(CGameCtnApp@ app) from "Ghosts_PP";
     import NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(CGameCtnApp@ app, uint instanceId) from "Ghosts_PP";
     import CheckpointIxTime@[]@ GetGhostCheckpoints(CGameCtnGhost@ ghost) from "Ghosts_PP";
-    import IInputChange@[]@ GetGhostInputData(CGameCtnGhost@ ghost) from "Ghosts_PP";
-    import IInputChange@[]@ GetGhostInputDataAsync(CGameCtnGhost@ ghost, int budgetMs) from "Ghosts_PP";
     import uint GetGhostVisEntityId(NGameGhostClips_SClipPlayerGhost@ g) from "Ghosts_PP";
     // PB ghost that respawns at CPs with you
     import NGameGhostClips_SClipPlayerGhost@ GetLaunchedCpGhost(NGameGhostClips_SMgr@ mgr) from "Ghosts_PP";

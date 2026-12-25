@@ -191,22 +191,12 @@ uint16 get_O_GHOSTCLIPPLAYER_START_TIME()       { return 0x308 + O_GCP_CONSTS_OF
 uint16 get_O_GHOSTCLIPPLAYER_IS_PLAYING()       { return 0x30C + O_GCP_CONSTS_OFF; }
 uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME3()       { return 0x328 + O_GCP_CONSTS_OFF; }
 funcdef bool UnapplyHookFn();
-enum EStart {
-    NotStarted,
-    Character,
-    Vehicle,
-    VehicleMix
-}
 enum Font {
     Std = 0,
     Bold = 1,
     Large = 2,
     Larger = 3,
     Mono = 4
-}
-enum GhostInputsSource {
-    ClipManager,
-    DevDataFileMgr
 }
 enum LogLevel {
     Error,
@@ -355,17 +345,6 @@ class DGameCtnGhost_PlayerInputs : RawBuffer {
         return DGameCtnGhost_PlayerInput(this[i]);
     }
 }
-class DGameCtnGhost_PlayerInputData : RawBufferElem {
-    uint get_BytesLen() {
-        return (this.GetUint32(0x20));
-    }
-    uint64 get_BytesPtr() {
-        return (this.GetUint64(0x18));
-    }
-    DGameCtnGhost_PlayerInputData(uint64 ptr) {
-        super(ptr, 0x30);
-    }
-}
 class FunctionHookHelper : HookHelper {
     uint64 cavePtr;
     uint64 functionPtr;
@@ -423,27 +402,6 @@ class FunctionHookHelperAsync : FunctionHookHelper {
     void Stop() {
         keepLooping = false;
         Unapply();
-    }
-}
-class GhostBitReader {
-    uint64 basePtr;
-    int    Length;
-    int    Position;
-    GhostBitReader(uint64 _basePtr, int numBits) {
-        basePtr = _basePtr;
-        Length = numBits;
-        Position = 0;
-    }
-    uint8 ReadBit() {
-        if (Position >= Length) return 0;
-        auto result = (Dev::ReadUInt8(basePtr + (Position >> 3)) & (1 << (Position & 7))) != 0;
-        Position++;
-        return result ? 1 : 0;
-    }
-    uint64 ReadNumber(int bits) {
-        uint64 res = 0;
-        for (int i = 0; i < bits; i++) res |= ReadBit() << i;
-        return res;
     }
 }
 class GhostFinder {
@@ -506,222 +464,6 @@ class GhostFinder {
         gotTopRecords = true;
         log_trace('done load top records');
         log_trace('GhostFinder.Init complete');
-    }
-}
-class GhostInputRow {
-    int            cpNumber = 0;
-    TmInputChange@ input;
-    bool           isFinish = false;
-    int64          time;
-    GhostInputRow(TmInputChange@ c) {
-        @input = c;
-        time = c is null ? 0 : c.Time;
-    }
-    GhostInputRow(int number, int64 t, bool finish) {
-        cpNumber = number;
-        isFinish = finish;
-        time = t;
-    }
-    bool get_IsCheckpoint() {
-        return input is null && (cpNumber > 0 || isFinish);
-    }
-}
-class GhostInputsParser {
-    GhostBitReader@  buf;
-    bool             curBrake = false;
-    uint8            curChar = 0;
-    bool             curGas = false;
-    bool             curHorn = false;
-    uint16           curMouseX = 0;
-    uint16           curMouseY = 0;
-    int8             curSteer = 0;
-    uint64           curStates = 0;
-    TmInputChange@[] inputs;
-    ReferencedGhost@ rGhost;
-    bool             sameChar = false;
-    bool             sameVech = false;
-    EStart           started = EStart::NotStarted;
-    int              tickIx;
-    int              ticks;
-    GhostInputsParser(CGameCtnGhost@ ghost) {
-        @rGhost = ReferencedGhost(ghost);
-        if (ghost is null) throw("GetRawGhostInputDataReader: null ghost");
-        auto dataPtr = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).GetUint64(0x10);
-        if (dataPtr == 0) throw("ghost has no input data pointer");
-        auto data = DGameCtnGhost_PlayerInputData(dataPtr);
-        if (data.BytesPtr == 0 || data.BytesLen == 0 || data.BytesLen > 4 * 1024 * 1024) throw("ghost input data buffer looks invalid (ptr/len)");
-        @buf = GhostBitReader(data.BytesPtr, int(data.BytesLen) * 8);
-        ticks = DGameCtnGhost(ghost).Inputs.GetPlayerInput(0).ticks;  // GOLF: why do we do this twice?
-        if (ticks < 0 || uint(ticks) > 4 * 1024 * 1024) throw("ghost input tick count looks invalid (" + ticks + ")");
-    }
-    ~GhostInputsParser() {
-        if (rGhost is null) return;
-        rGhost.Release();
-        @rGhost = null;
-    }
-    bool ParseChunk(int budgetMs) {
-        int sliceStart = Time::Now;
-        while (tickIx < ticks) {
-            ParseTick();
-            if ((tickIx & 255) == 0 && Time::Now - sliceStart >= budgetMs) break;
-        }
-        return tickIx >= ticks;
-    }
-    void ParseTick() {
-        int i = tickIx;
-        bool different = false;
-        bool sameState = buf.ReadBit() == 1;
-        if (!sameState) {
-            bool onlyHorn = buf.ReadBit() > 0;
-            uint64 states = onlyHorn ? buf.ReadNumber(2) : buf.ReadNumber(34);
-            if (started == EStart::NotStarted) {
-                started = EStart(uint(states) & 3);
-                if (started == EStart::VehicleMix) started = EStart::Vehicle;
-            }
-            if (onlyHorn) curStates = (GhostInputWithoutPulse(curStates) & ~uint64(0x60)) | (states << 5);
-            else curStates = states;
-            curHorn = (curStates & (0x3 << 5)) != 0;
-            different = true;
-        } else curStates = GhostInputWithoutPulse(curStates);
-        bool sameMouse = buf.ReadBit() > 0;
-        if (!sameMouse) {
-            curMouseX = uint16(buf.ReadNumber(16));
-            curMouseY = uint16(buf.ReadNumber(16));
-            different = true;
-        }
-        switch (started) {
-            case EStart::Character:
-                sameChar = buf.ReadBit() > 0;
-                if (!sameChar) {
-                    curChar = uint8(buf.ReadNumber(8));
-                    different = true;
-                }
-                break;
-            case EStart::Vehicle:
-                sameVech = buf.ReadBit() > 0;
-                if (!sameVech) {
-                    curSteer = int8(buf.ReadNumber(8));
-                    curGas = buf.ReadBit() > 0;
-                    curBrake = buf.ReadBit() > 0;
-                    different = true;
-                }
-        }
-        if (different) inputs.InsertLast(TmInputChange(i, curStates, curMouseX, curMouseY, curSteer, curGas, curBrake, curHorn, curChar));
-        tickIx = i + 1;
-    }
-}
-class GhostInputsLoader {
-    string                         cancelReason;
-    Ghosts_PP::CheckpointIxTime@[] cps;
-    uint64                         devCpPtr;
-    ClearTask@                     devTask;
-    int64                          endMs;
-    string                         error;
-    bool                           failed          = false;
-    bool                           finished        = false;
-    uint                           gen;
-    CGameCtnGhost@                 ghost;
-    SaveGhostsTab@                 owner;
-    GhostInputsParser@             parser;
-    GhostInputRow@[]               rows;
-    int                            rowsFromChanges = -1;
-    GhostInputsSource              source;
-    int64                          startMs;
-    bool get_Active() {
-        return !finished && !failed && cancelReason.Length == 0;
-    }
-    int get_ChangesCount() {
-        return parser is null ? 0 : parser.inputs.Length;
-    }
-    int64 get_ElapsedMs() {
-        return (endMs > 0 ? endMs : Time::Now) - startMs;
-    }
-    string get_EtaText() {
-        return parser is null || parser.tickIx < 256 ? "estimating…" : "ETA " + Time::Format(ElapsedMs * int64(parser.ticks - parser.tickIx) / parser.tickIx);
-    }
-    float get_Progress() {
-        return parser is null || parser.ticks <= 0 ? 0.0f : float(parser.tickIx) / float(parser.ticks);
-    }
-    GhostInputsLoader(CGameCtnGhost@ g, uint generation, SaveGhostsTab@ tab, GhostInputsSource src = GhostInputsSource::ClipManager) {
-        @ghost = g;
-        @owner = tab;
-        source = src;
-        devCpPtr = src == GhostInputsSource::DevDataFileMgr ? Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG) : 0;
-        gen = generation;
-        startMs = Time::Now;
-        @parser = GhostInputsParser(g);
-        try {
-            cps = Ghosts_PP::GetGhostCheckpoints(g);
-        } catch {
-            warn("Ghost Inputs: checkpoints unavailable: " + getExceptionInfo());
-        }
-    }
-    void _ReleaseDevTask() {
-        if (devTask is null) return;
-        ClearTask@ task = devTask;
-        @devTask = null;
-        task.Release();
-    }
-    void EnsureRows() {
-        int n = parser is null ? 0 : parser.inputs.Length;
-        if (rowsFromChanges == n) return;
-        GhostInputRow@[] merged;
-        uint ii = 0;
-        uint ci = 0;
-        while (ii < uint(n) || ci < cps.Length) {
-            bool takeCp = ii >= uint(n);
-            if (!takeCp && ci < cps.Length && cps[ci].Time < parser.inputs[ii].Time) takeCp = true;
-            if (takeCp) {
-                bool finish = ci + 1 == cps.Length;
-                merged.InsertLast(GhostInputRow(int(ci) + 1, cps[ci].Time, finish));
-                ci++;
-            } else {
-                merged.InsertLast(GhostInputRow(parser.inputs[ii]));
-                ii++;
-            }
-        }
-        rows = merged;
-        rowsFromChanges = n;
-    }
-    void Run() {
-        try {
-            while (true) {
-                if (!StillCurrent()) {
-                    _ReleaseDevTask();
-                    return;
-                }
-                if (parser.ParseChunk(8)) break;
-                yield();
-            }
-            finished = true;
-            endMs = Time::Now;
-            _ReleaseDevTask();
-            trace("Ghost Inputs: parsed " + ChangesCount + " input changes from " + parser.ticks + " ticks in " + ElapsedMs + " ms");
-        } catch {
-            failed = true;
-            endMs = Time::Now;
-            _ReleaseDevTask();
-            error = getExceptionInfo();
-            warn("Ghost Inputs: parse failed at tick " + parser.tickIx + "/" + parser.ticks + " (" + ChangesCount + " changes parsed): " + error);
-        }
-    }
-    bool StillCurrent() {
-        if (owner is null || gen != owner.inputsGen) cancelReason = "superseded";
-        else if (!owner.showInputsWindow) cancelReason = "window closed";
-        else if (source == GhostInputsSource::DevDataFileMgr) {
-            if (Dev::GetOffsetUint64(GetApp(), O_APP_CURR_PG) == devCpPtr) return true;
-            cancelReason = "playground changed";
-        } else {
-            auto mgr = Get(GetApp());
-            if (mgr is null) cancelReason = "no ghost manager";
-            else {
-                for (uint i = 0; i < mgr.Ghosts.Length; i++) if (mgr.Ghosts[i].GhostModel is ghost) return true;
-                cancelReason = "ghost unloaded";
-            }
-        }
-        endMs = Time::Now;
-        trace("Ghost Inputs: parse cancelled (" + cancelReason + ") at tick " + parser.tickIx + "/" + parser.ticks);
-        return false;
     }
 }
 class HookHelper {
@@ -1124,11 +866,7 @@ class ResetHook : MLHook::HookMLEventsByType {
     }
 }
 class SaveGhostsTab {
-    uint               inputsGen        = 0;
-    GhostInputsLoader@ inputsLoader;
-    string             Name             = "Curr Ghosts";
-    bool               showInputsWindow = false;
-    bool               watchLoopActive  = false;
+    bool watchLoopActive = false;
     void StartWatchGhostsLoopLoop() {
         startnew(CoroutineFunc(this.WatchGhostsToLoopThem));
     }
@@ -1368,81 +1106,6 @@ class SpectateHook : MLHook::HookMLEventsByType {
     void AfterSpectate(ref@ r) {
         if (g_SaveGhostTab is null) warn("AfterSpectate got null g_SaveGhostTab?!");
         else g_SaveGhostTab.StartWatchGhostsLoopLoop();
-    }
-}
-class TmInputChange : Ghosts_PP::IInputChange {
-    int tick;
-    uint64 states;
-    uint16 mouseAccuX;
-    uint16 mouseAccuY;
-    int8 steer;
-    bool gas;
-    bool brake;
-    bool horn;
-    uint8 characterStates;
-    TmInputChange(int tick, uint64 states, uint16 mouseAccuX, uint16 mouseAccuY, int8 steer, bool gas, bool brake, bool horn, uint8 characterStates) {
-        this.tick = tick;
-        this.states = states;
-        this.mouseAccuX = mouseAccuX;
-        this.mouseAccuY = mouseAccuY;
-        this.steer = steer;
-        this.gas = gas;
-        this.brake = brake;
-        this.horn = horn;
-        this.characterStates = characterStates;
-    }
-    int32 get_Tick() { return tick; }
-    uint64 get_States() { return states; }
-    uint16 get_MouseAccuX() { return mouseAccuX; }
-    uint16 get_MouseAccuY() { return mouseAccuY; }
-    int16 get_MouseX() { return int16(mouseAccuX); }
-    int16 get_MouseY() { return int16(mouseAccuY); }
-    int8 get_Steer() { return steer; }
-    bool get_Gas() { return gas; }
-    bool get_Brake() { return brake; }
-    bool get_Horn() { return horn; }
-    uint8 get_CharacterStates() { return characterStates; }
-    float get_SteerF() { return float(steer) / 127.0f; }
-    float get_GasF() { return gas ? 1.0f : 0.0f; }
-    float get_BrakeF() { return brake ? 1.0f : 0.0f; }
-    float get_CharF0() { return _TernaryToFloat(characterStates & 3); }
-    float get_CharF1() { return _TernaryToFloat((characterStates >> 2) & 3); }
-    float get_CharF2() { return _TernaryToFloat((characterStates >> 4) & 3); }
-    float get_CharF3() { return _TernaryToFloat((characterStates >> 6) & 3); }
-    int64 get_Time() { return tick * 10; }
-    uint get_InputType() { return uint(states) & 0xF; }
-    bool get_FreeLook() { return (states & (1 << 4)) != 0; }
-    bool get_StrafeLeft() { return (states & (1 << 7)) != 0; }
-    bool get_Hop() { return (states & (1 << 10)) != 0; }
-    bool get_GiveUp() { return (states & (1 << 11)) != 0; }
-    bool get_ActionSlot1() { return (states & (1 << 12)) != 0; }
-    bool get_ActionSlot2() { return (states & (1 << 13)) != 0; }
-    bool get_ActionSlot3() { return (states & (1 << 14)) != 0; }
-    bool get_ActionSlot4() { return (states & (1 << 15)) != 0; }
-    bool get_ActionSlot5() { return (states & (1 << 16)) != 0; }
-    bool get_ActionSlot6() { return (states & (1 << 17)) != 0; }
-    bool get_ActionSlot7() { return (states & (1 << 18)) != 0; }
-    bool get_ActionSlot8() { return (states & (1 << 19)) != 0; }
-    bool get_ActionSlot9() { return (states & (1 << 20)) != 0; }
-    bool get_ActionSlot0() { return (states & (1 << 21)) != 0; }
-    bool get_RearView() { return (states & (1 << 24)) != 0; }
-    bool get_Respawn() { return (states & (uint64(1) << 31)) != 0; }
-    bool get_SecondaryRespawn() { return (states & (uint64(1) << 33)) != 0; }
-    bool get_ActionLatch() { return SecondaryRespawn; }
-    float _TernaryToFloat(uint code) {
-        if (code == 1) return 1.0f;
-        if (code == 3) return -1.0f;
-        return 0.0f;
-    }
-    string _repr;
-    string ToString() {
-        if (_repr.Length == 0) {
-            _repr = "TmInputChange(tick=" + tick + ", time="+Time::Format(Time)+", states=" + states + ", mouseAccuX=" + mouseAccuX + ", mouseAccuY=" + mouseAccuY;
-            _repr += ", steer=" + steer + ", gas=" + gas + ", brake=" + brake + ", horn=" + horn + ", freeLook=" + FreeLook;
-            _repr += ", as1=" + ActionSlot1 + ", as2=" + ActionSlot2 + ", as3=" + ActionSlot3 + ", as4=" + ActionSlot4 + ", as5=" + ActionSlot5 + ", as6=" + ActionSlot6 + ", as7=" + ActionSlot7 + ", as8=" + ActionSlot8 + ", as9=" + ActionSlot9 + ", as0=" + ActionSlot0;
-            _repr += ", respawn=" + Respawn + ", secondaryRespawn=" + SecondaryRespawn + ")";
-        }
-        return _repr;
     }
 }
 class ToggleHook : MLHook::HookMLEventsByType {
@@ -1920,56 +1583,6 @@ void DrawInputsForVisId(uint targetVisId) {
         RenderKey(vec2(keySize.x * 2 + inputs_padding * 2, keySize.y + inputs_padding), keySize, Icons::AngleRight, found.AsyncState.InputSteer > 0 ? found.AsyncState.InputSteer : 0.0f, 1, S_ShowSteeringPct);
         nvg::ResetTransform();
     }
-}
-void DrawInputsRow(GhostInputRow@ row) {
-    UI::TableNextRow();
-    if (row !is null && row.IsCheckpoint) UI::TableSetBgColor(UI::TableBgTarget::RowBg0, row.isFinish ? vec4(0.75f, 0.28f, 0.28f, 0.45f) : vec4(0.25f, 0.48f, 0.85f, 0.40f));
-    UI::TableNextColumn();
-    if (row is null) {
-        TextATFP("--");
-        return;
-    }
-    if (row.IsCheckpoint) {
-        TextATFP(Time::Format(row.time));
-        UI::TableNextColumn();
-        UI::Text(row.isFinish ? "Finish" : "CP " + row.cpNumber);
-        return;
-    }
-    TmInputChange@ c = row.input;
-    if (c is null) {
-        TextATFP("--");
-        return;
-    }
-    TextATFP(Time::Format(c.Time));
-    UI::TableNextColumn();
-    TextATFP((c.SteerF < 0.0f ? "L" : c.SteerF > 0.0f ? "R" : "") + Text::Format("%+.2f", c.SteerF));
-    UI::TableNextColumn();
-    DrawInputFlag(c.Gas, "A");
-    UI::TableNextColumn();
-    DrawInputFlag(c.Brake, "B");
-    UI::TableNextColumn();
-    DrawInputFlag(c.Horn, "H");
-    UI::TableNextColumn();
-    TextATFP(c is null ? "" : (c.Respawn ? "R" : "") + (c.SecondaryRespawn ? (c.Respawn ? "+S" : "S") : ""));
-    UI::TableNextColumn();
-    TextATFP((c is null || c.MouseX == 0 && c.MouseY == 0) ? "" : tostring(c.MouseX) + ", " + c.MouseY);
-    UI::TableNextColumn();
-    TextATFP(tostring(c.Tick));
-    UI::TableNextColumn();
-    string s;
-    if (c !is null) {
-        if (c.ActionSlot1) s += "s1";
-        if (c.ActionSlot2) s += "s2";
-        if (c.ActionSlot3) s += "s3";
-        if (c.ActionSlot4) s += "s4";
-        if (c.ActionSlot5) s += "ak1";
-        if (c.ActionSlot6) s += "ak2";
-        if (c.ActionSlot7) s += "ak3";
-        if (c.ActionSlot8) s += "ak4";
-        if (c.ActionSlot9) s += "ak5";
-        if (c.ActionSlot0) s += "s0";
-    }
-    TextATFP(s);
 }
 void DrawScrubber() {
     if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
@@ -2868,25 +2481,6 @@ namespace Ghosts_PP {
             auto cp = cps.GetCP(i);
             ret.InsertLast(CheckpointIxTime(uint(cp.cpIndex), int64(cp.cpTime)));
         }
-        return ret;
-    }
-    IInputChange@[]@ GetGhostInputData(CGameCtnGhost@ ghost) {
-        GhostInputsParser parser(ghost);
-        while (parser.tickIx < parser.ticks) parser.ParseTick();
-        auto data = parser.inputs;
-        auto ret = array<IInputChange@>(data.Length);
-        for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
-        return ret;
-    }
-    IInputChange@[]@ GetGhostInputDataAsync(CGameCtnGhost@ ghost, int budgetMs) {
-        GhostInputsParser parser(ghost);
-        while (parser.tickIx < parser.ticks) {
-            if (parser.ParseChunk(budgetMs)) break;
-            yield();
-        }
-        auto ret = array<IInputChange@>(parser.inputs.Length);
-        auto @data = parser.inputs;
-        for (uint i = 0; i < data.Length; i++) ret.InsertLast(data[i]);
         return ret;
     }
     uint GetGhostVisEntityId(NGameGhostClips_SClipPlayerGhost@ g) {
