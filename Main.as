@@ -12,35 +12,30 @@ const uint16 O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE = 0x330 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_FRAME_DELTA      = 0x2F8 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_START_TIME       = 0x308 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_CURR_TIME3       = 0x328 + O_GCP_CONSTS_OFF;
-[Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                                                                                 bool               S_ScrubberWhenUIOff          = true;
-[Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                                                                                            bool               S_ScrubberWhenOverlayOff     = true;
-[Setting category="Scrubber Size / Pos" name="Center Scrubber (X axis; \\$f80Overrides X Position\\$z)"]                                                                         bool               S_ScrubberCenterX            = true;
-[Setting category="Scrubber Size / Pos" name="X position (relative to screen)" min=0 max=1]                                                                                      float              S_XPosRel                    = 0.25;
-[Setting category="Scrubber Size / Pos" name="Y position (relative to screen)" min=0 max=1]                                                                                      float              S_YPosRel                    = 0.94;
-[Setting category="Scrubber Size / Pos" name="Width (relative to screen)" min=0 max=1]                                                                                           float              S_XWidth                     = 0.65;
-[Setting category="Scrubber Size / Pos" name="Background Alpha" min=0 max=1]                                                                                                     float              S_ScrubberBgAlpha            = 1.0;
-[Setting category="Scrubber Size / Pos" name="Text Color" color]                                                                                                                 vec4               S_TextColor                  = vec4(1);
-[Setting category="Scrubber Size / Pos" name="Font Size"]                                                                                                                        Font               S_FontSize                   = Font::Large;
-[Setting category="Scrubber Size / Pos" name="Show the advanced tools above the scrubber"]                                                                                       bool               S_ForceShowAdvOnTop          = false;
-[Setting category="Scrubber Size / Pos" name="Always show advanced tools"]                                                                                                       bool               S_AlwaysShowAdv              = false;
-[Setting category="Scrubber Size / Pos" name="After hover hide delay" min=0 max=10000 description="When driving, the scrubber will auto-disappear after this many miliseconds."] uint               S_HoverHideDelay             = 2500;
-[Setting category="Scrubber Size / Pos" name="Never hide the scrubber" description="Overrides hover hide delay"]                                                                 bool               S_NeverHideScrubber          = false;
-[Setting category="Camera" name="Force Ghost Camera"]                                                                                                                            ScrubberSpecCamera S_SpecCamera                 = ScrubberSpecCamera::None;
-[Setting category="General" name="Log Level"]                                                                                                                                    LogLevel           S_LogLevel                   = LogLevel::Info;
-[Setting category="General" name="Show scrubber during race countdown?"]                                                                                                         bool               S_ShowScrubberBeforeStart    = true;
-[Setting category="General" name="Enable in Editor"]                                                                                                                             bool               S_EnableInEditor             = false;
-[Setting category="General" name="Draw Letterbox Bars (hides glitched gfx)"]                                                                                                     bool               S_DrawLetterboxBars          = false;
-[Setting category="General" name="Mute / Soften Engine Sounds when Scrubbing"]                                                                                                   bool               S_SoftenEngineSounds         = true;
-[Setting category="General" name="Volume DB: Engine Sounds when Scrubbing" min=-60 max=0]                                                                                        float              S_EngineSoundsDB             = -20.;
-[Setting category="General" name="Scrubber Easing: Enable (\\$<\\$4f4New!\\$>)"]                                                                                                 bool               S_ApplyScrubEasing           = true;
-[Setting category="General" name="Scrubber Easing: Strength (default: 10) (\\$<\\$4f4New!\\$>)" min=1 max=25 drag]                                                               float              S_ScrubEasingDecay           = 10.0f;
-[Setting category="Ghost Opacity" name="Solo: Set Ghost Opacity?"]                                                                                                               bool               S_SetGhostAlphaTo1           = false;
-[Setting category="Ghost Opacity" name="Online: Set Ghost Opacity?"]                                                                                                             bool               S_GhostOpacityOverrideOnline = false;
-[Setting category="Ghost Opacity" name="Ghost Opacity Override (TimeAttack)" min=0 max=1 drag]                                                                                   float              S_GhostOpacityTimeAttack     = 0.9;
-[Setting category="Ghost Opacity" name="Ghost Opacity Override (Solo)" min=0 max=1 drag]                                                                                         float              S_GhostOpacitySolo           = 0.9;
-[Setting category="GPS Scrubber" name="Enable scrubber when watching GPS?"]                                                                                                      bool               S_EnableGPSScrubbing         = true;
-[Setting hidden]                                                                                                                                                                 string             S_SavedOkayGameVersion       = "";
-[Setting hidden]                                                                                                                                                                 bool               S_ShowWindow                 = true;
+[Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                 bool               S_ScrubberWhenUIOff          = true;
+[Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                            bool               S_ScrubberWhenOverlayOff     = true;
+[Setting category="Scrubber Size / Pos" name="Center Scrubber (X axis; \\$f80Overrides X Position\\$z)"]         bool               S_ScrubberCenterX            = true;
+[Setting category="Scrubber Size / Pos" name="X position (relative to screen)" min=0 max=1]                      float              S_XPosRel                    = 0.25;
+[Setting category="Scrubber Size / Pos" name="Y position (relative to screen)" min=0 max=1]                      float              S_YPosRel                    = 0.94;
+[Setting category="Scrubber Size / Pos" name="Width (relative to screen)" min=0 max=1]                           float              S_XWidth                     = 0.65;
+[Setting category="Scrubber Size / Pos" name="Background Alpha" min=0 max=1]                                     float              S_ScrubberBgAlpha            = 1.0;
+[Setting category="Scrubber Size / Pos" name="Text Color" color]                                                 vec4               S_TextColor                  = vec4(1);
+[Setting category="Scrubber Size / Pos" name="Font Size"]                                                        Font               S_FontSize                   = Font::Large;
+[Setting category="Scrubber Size / Pos" name="After hover hide delay (ms)" min=0 max=10000]                      uint               S_HoverHideDelay             = 2500;
+[Setting category="Scrubber Size / Pos" name="Never hide the scrubber" description="Overrides hover hide delay"] bool               S_NeverHideScrubber          = false;
+[Setting category="Camera" name="Force Ghost Camera"]                                                            ScrubberSpecCamera S_SpecCamera                 = ScrubberSpecCamera::None;
+[Setting category="General" name="Log Level"]                                                                    LogLevel           S_LogLevel                   = LogLevel::Info;
+[Setting category="General" name="Show scrubber during race countdown?"]                                         bool               S_ShowScrubberBeforeStart    = true;
+[Setting category="General" name="Mute / Soften Engine Sounds when Scrubbing"]                                   bool               S_SoftenEngineSounds         = true;
+[Setting category="General" name="Volume DB: Engine Sounds when Scrubbing" min=-60 max=0]                        float              S_EngineSoundsDB             = -20.;
+[Setting category="General" name="Scrubber Easing: Enable (\\$<\\$4f4New!\\$>)"]                                 bool               S_ApplyScrubEasing           = true;
+[Setting category="General" name="Scrubber Easing: Strength (default: 10) (\\$<\\$4f4New!\\$>)" min=1 max=25]    float              S_ScrubEasingDecay           = 10.0f;
+[Setting category="Ghost Opacity" name="Solo: Set Ghost Opacity?"]                                               bool               S_SetGhostAlphaTo1           = false;
+[Setting category="Ghost Opacity" name="Online: Set Ghost Opacity?"]                                             bool               S_GhostOpacityOverrideOnline = false;
+[Setting category="Ghost Opacity" name="Ghost Opacity Override (TimeAttack)" min=0 max=1]                        float              S_GhostOpacityTimeAttack     = 0.9;
+[Setting category="Ghost Opacity" name="Ghost Opacity Override (Solo)" min=0 max=1]                              float              S_GhostOpacitySolo           = 0.9;
+[Setting hidden]                                                                                                 string             S_SavedOkayGameVersion       = "";
+[Setting hidden]                                                                                                 bool               S_ShowWindow                 = true;
 CGameCtnMediaClip@       _activeClip;
 float                    _activeClipDuration;
 float                    _clipTimeToSet                         = 0;
@@ -64,10 +59,7 @@ UI::Font@                g_fontLarger;
 UI::Font@                g_fontMono;
 UI::Font@                g_fontStd;
 bool                     g_Initialized                          = false;
-int                      g_NvgFont                              = nvg::LoadFont("DroidSans.ttf");
-int                      g_NvgFontBold                          = nvg::LoadFont("DroidSans-bold.ttf");
 SaveGhostsTab            g_SaveGhostTab;
-bool                     g_ShowUnlockTimerPrompt                = false;
 uint16                   GhostClipsMgrOffset                    = 0;
 dictionary               ghostWsidsLoaded;
 dictionary               ghostWsidsLoading;
@@ -89,7 +81,6 @@ MwId                     lastSpectatedGhostInstanceId           = MwId(uint(-1))
 uint                     lastSpectatedGhostRaceTime             = 0;
 uint                     lastTaCheck                            = 0;
 bool                     lastTaCheckResult                      = false;
-AnimMgr@                 lbAnimMgr;
 double                   maxTime                                = 0.;
 MemPatcher               MP_Set338Pattern1                      = MemPatcher("03 00 00 F3 0F 11 91 ?? 03 00 00 76", { 3 }, { "90 90 90 90 90 90 90 90" });
 MemPatcher               MP_Set338Pattern2                      = MemPatcher("CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3", { 4 }, { "90 90 90 90 90 90 90 90" });
@@ -99,10 +90,8 @@ string                   s_currMap;
 vec2                     screen;
 vec2                     screenScaled;
 ScrubberMgr              scrubberMgr;
-int                      setGhostStartTimeNextFrame             = 0;
 string                   setVolumeOrigBytes;
 uint64                   setVolumePtr;
-bool                     showAdvanced                           = false;
 vec2                     size;
 vec2                     spacing;
 UnapplyHookFn@[]         unapplyHookFns;
@@ -156,31 +145,6 @@ enum ScrubberSpecCamera {
     Cam2 = 0x13,
     Cam3 = 0x14,
     BW   = 0x15
-}
-class AnimMgr {
-    float animDuration;
-    float animOut           = 0.0;
-    bool  lastGrowing       = false;
-    uint  lastGrowingChange = 0;
-    uint  lastGrowingCheck  = 0;
-    float t                 = 0.0;
-    AnimMgr(bool startOpen = false, float duration = 250.0) {
-        t = startOpen ? 1.0 : 0.0;
-        animOut = t;
-        animDuration = duration;
-    }
-    bool Update(bool growing, float clampMax = 1.0) {
-        if (lastGrowingChange == 0) lastGrowingChange = Time::Now;
-        if (lastGrowingCheck == 0) lastGrowingCheck = Time::Now;
-        lastGrowingCheck = Time::Now;
-        t = Math::Clamp(t + (growing ? 1.0 : -1.0) * Math::Min(float(int(Time::Now) - int(lastGrowingCheck)) / animDuration, 0.2), 0.0, 1.0);
-        if (lastGrowing != growing) {
-            lastGrowing = growing;
-            lastGrowingChange = Time::Now;
-        }
-        animOut = Math::Min(clampMax, -(t * (t - 2.)));
-        return animOut > 0.;
-    }
 }
 class FunctionHookHelper : HookHelper {
     uint64 cavePtr;
@@ -607,7 +571,6 @@ void Main() {
     @g_fontLarge = UI::LoadFont("DroidSans.ttf", 20.);
     @g_fontLarger = UI::LoadFont("DroidSans.ttf", 26.);
     @g_fontMono = UI::LoadFont("DroidSansMono.ttf", 16.);
-    startnew(OnUpdatedGpsScrubbingSetting);
     if (GetApp().PlaygroundScript !is null) {
         trace('in playground! getting current values');
         SetCurrentGhostValues();
@@ -617,6 +580,7 @@ void Main() {
         }
     }
     Meta::StartWithRunContext(Meta::RunContext::AfterMainLoop, ForceGhostAlphaLoop);
+    Hook_UpdateMediatrackerClipCurrentTime.SetApplied(true);
 }
 void OnDestroyed() {
     MP_Set338Pattern1.Unapply();
@@ -632,32 +596,10 @@ void OnEnabled() {
     _OnEnabledOrStart();
 }
 void OnSettingsChanged() {
-    OnUpdatedGpsScrubbingSetting();
+    Hook_UpdateMediatrackerClipCurrentTime.SetApplied(true);
 }
 void Render() {
-    if (!g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
-    if (S_DrawLetterboxBars) {
-        if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
-        if (lbAnimMgr.Update(IsSpectatingGhost())) {
-            float screenH = Display::GetHeight();
-            float screenW = Display::GetWidth();
-            float lbHeight = 0.1 * screenH;
-            nvg::Reset();
-            nvg::BeginPath();
-            nvg::FillColor(vec4(0, 0, 0, 1));
-            nvg::Rect(vec2(0, Math::Lerp(-lbHeight, 0, lbAnimMgr.animOut)), vec2(screenW, lbHeight));
-            nvg::Fill();
-            nvg::ClosePath();
-            nvg::BeginPath();
-            nvg::FillColor(vec4(0, 0, 0, 1));
-            nvg::Rect(vec2(0, Math::Lerp(screenH, screenH - lbHeight, lbAnimMgr.animOut)), vec2(screenW, lbHeight));
-            nvg::Fill();
-            nvg::ClosePath();
-            nvg::BeginPath();
-            nvg::Rect(vec2(-100), vec2(0));
-            nvg::ClosePath();
-        }
-    }
+    if (!g_Initialized || GetApp().Editor !is null) return;
     DrawScrubber();
 }
 void Update(float dt) {
@@ -833,8 +775,8 @@ void DrawScrubber() {
         UI::PopFont();
         return;
     }
-    bool drawAdvOnTop = S_ForceShowAdvOnTop || (pos.y + (ySize * 2.) / UI::GetScale() > screen.y);
-    if (drawAdvOnTop && (showAdvanced || S_AlwaysShowAdv)) pos.y -= (ySize - (spacing.y + fp.y) / UI::GetScale());
+    bool drawAdvOnTop = pos.y + (ySize * 2.) / UI::GetScale() > screen.y;
+    if (drawAdvOnTop) pos.y -= (ySize - (spacing.y + fp.y) / UI::GetScale());
     SetUpWindow();
     if (UI::Begin("scrubber", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
         bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1;
@@ -845,7 +787,7 @@ void DrawScrubber() {
         float setProg = scrubberMgr.pauseAt;
         if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
         if (Math::Abs(t - setProg) > 2.0) log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
-        if ((showAdvanced || S_AlwaysShowAdv) && drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
+        if (drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
         bool clickTogglePause = false;
         UI::SameLine();
         clickTogglePause = UI::Button((scrubberMgr.IsPaused ? Icons::Play : Icons::Pause) + "##scrubber-toggle", vec2(btnWidth, 0)) || clickTogglePause;
@@ -867,10 +809,6 @@ void DrawScrubber() {
         UI::SameLine();
         bool changeCurrSpeed = UI::Button(Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed) + "##scrubber-next-speed", vec2(btnWidth, 0));
         bool currSpeedBw = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
-        UI::SameLine();
-        UI::BeginDisabled(S_AlwaysShowAdv);
-        bool toggleAdv = UI::Button(Icons::Cogs + "##scrubber-toggle-adv", vec2(btnWidth, 0));
-        UI::EndDisabled();
         bool shouldSoftenEngineSounds = scrubberMgr.IsPaused || scrubberMgr.playbackSpeed <= 0.5 || scrubberMgr.isScrubbing;
         if (shouldSoftenEngineSounds && S_SoftenEngineSounds) {
             if (Apply() && lastSetEngineSounds + 100 < Time::Now) {
@@ -879,14 +817,7 @@ void DrawScrubber() {
                 startnew(SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
             }
         } else Unapply();
-        if (toggleAdv) showAdvanced = !showAdvanced;
-        if (showAdvanced || S_AlwaysShowAdv) {
-            if (!drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
-            else if (toggleAdv) {
-                UI::AlignTextToFramePadding();
-                UI::Text("");
-            }
-        }
+        if (!drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
         if (startedScrub) scrubberMgr.StartScrubWatcher();
         if (clickTogglePause && !scrubberMgr.isScrubbing) scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
         else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) scrubberMgr.pauseAt = t;
@@ -1029,7 +960,7 @@ bool GPSScrubbing_Active() {
         _lastMapAuthorTime = GetApp().RootMap.TMObjective_AuthorTime;
         _lastMapHasGPSCheck = CanFindInGameMTForGPS(GetApp().RootMap.ClipGroupInGame);
     }
-    if (!S_EnableGPSScrubbing || !_lastMapHasGPSCheck || !IsPlayerDriving()) return false;
+    if (!_lastMapHasGPSCheck || !IsPlayerDriving()) return false;
     auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
     if (clipPlayer is null || clipPlayer.Clip is null) return false;
     if (Dev::GetOffsetFloat(clipPlayer, O_GHOSTCLIPPLAYER_TIME_SPEED_3) == 0.0) {
@@ -1112,10 +1043,6 @@ void NotifyWarning(const string&in msg, const int time = 12000) {
     warn(msg);
     UI::ShowNotification(Meta::ExecutingPlugin().Name + ": Warning", msg, vec4(.7, .4, .1, .3), time);
 }
-void OnUpdatedGpsScrubbingSetting() {
-    Hook_UpdateMediatrackerClipCurrentTime.SetApplied(S_EnableGPSScrubbing);
-    if (!S_EnableGPSScrubbing) _SetActiveClip(null);
-}
 void PauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
     SetGhostClipPlayerPaused(GetMainClipPlayer(mgr), currTime);
     SetGhostClipPlayerPaused(GetPBClipPlayer(mgr), currTime);
@@ -1173,7 +1100,7 @@ void SetGhostClipPlayerUnpaused(CGameCtnMediaClipPlayer@ player, float timestamp
 }
 void SetGhostStartTimeNextFrameAfterUnlock() {
     yield();
-    Call_Ghosts_SetStartTime(cast<CSmArenaRulesMode>(GetApp().PlaygroundScript), setGhostStartTimeNextFrame);
+    Call_Ghosts_SetStartTime(cast<CSmArenaRulesMode>(GetApp().PlaygroundScript), 0);
 }
 void SetGhostStartTimeToMatchPlayer() {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
