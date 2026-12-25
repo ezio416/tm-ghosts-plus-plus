@@ -51,7 +51,6 @@ bool                     EngineSounds_applied;
 vec2                     fp;
 bool                     g_BlockAllGhostsSetTimeNow             = true;
 bool                     g_BlockNextGhostsSetTimeAny;
-bool                     g_BlockNextSpawnPlayer;
 float                    g_DT_sec                               = 0.02;
 UI::Font@                g_fontBold;
 UI::Font@                g_fontLarge;
@@ -111,11 +110,6 @@ enum LogLevel {
     Info,
     Trace,
     Debug
-}
-enum KeyboardShape {
-    Rectangle,
-    Ellipse,
-    Compact
 }
 enum PlaybackSpeeds {
     x4 = 0,
@@ -248,9 +242,6 @@ class HookHelper {
         if (v) Apply();
         else Unapply();
     }
-    void Toggle() {
-        SetApplied(hookInfo is null);
-    }
     bool Unapply() {
         if (hookInfo is null) return false;
         Dev::Unhook(hookInfo);
@@ -269,25 +260,6 @@ class MemPatcher {
     uint64    ptr;
     MemPatcher(const string&in pattern, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
         Setup({ pattern }, offsets, newBytes, expected);
-    }
-    void Setup(string[]@ patterns, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
-        @this.patterns = patterns;
-        patternDisplay = Json::Write(patterns.ToJson());
-        @this.newBytes = newBytes;
-        @this.offsets = offsets;
-        @this.expected = expected;
-        this.origBytes.Resize(newBytes.Length);
-        origBytes.Resize(newBytes.Length);
-        for (uint i = 0; i < patterns.Length; i++) {
-            ptr = Dev::FindPattern(patterns[i]);
-            if (ptr != 0) {
-                trace('Found: ' + patterns[i] + ' at ' + Text::FormatPointer(ptr));
-                for (uint j = 0; j < newBytes.Length; j++) origBytes[j] = Dev::Read(ptr + offsets[j], (newBytes[j].Trim().Length + 1) / 3);
-                break;
-            }
-        }
-        applied = false;
-        if (ptr == 0) NotifyError("MemPatcher: Pattern(s) not found: " + Json::Write(patterns.ToJson()));
     }
     ~MemPatcher() {
         Unapply();
@@ -308,6 +280,25 @@ class MemPatcher {
             if (i >= origBytes.Length || origBytes[i] != expectedOrig) warn("MemPatcher: Patching failed at +0x" + Text::Format("%04x", offsets[i]) + " with " + newBytes[i] + " (was " + expectedOrig + ", expected " + (origBytes.Length > i ? origBytes[i] : "UNKNOWN") + ")");
             log_trace('Patched: ' + patternDisplay + ' at +0x' + Text::Format("%04x", offsets[i]) + ' with ' + newBytes[i] + ' (was ' + origBytes[i] + ')');
         }
+    }
+    void Setup(string[]@ patterns, uint16[]@ offsets, string[]@ newBytes, string[]@ expected = {}) {
+        @this.patterns = patterns;
+        patternDisplay = Json::Write(patterns.ToJson());
+        @this.newBytes = newBytes;
+        @this.offsets = offsets;
+        @this.expected = expected;
+        this.origBytes.Resize(newBytes.Length);
+        origBytes.Resize(newBytes.Length);
+        for (uint i = 0; i < patterns.Length; i++) {
+            ptr = Dev::FindPattern(patterns[i]);
+            if (ptr != 0) {
+                trace('Found: ' + patterns[i] + ' at ' + Text::FormatPointer(ptr));
+                for (uint j = 0; j < newBytes.Length; j++) origBytes[j] = Dev::Read(ptr + offsets[j], (newBytes[j].Trim().Length + 1) / 3);
+                break;
+            }
+        }
+        applied = false;
+        if (ptr == 0) NotifyError("MemPatcher: Pattern(s) not found: " + Json::Write(patterns.ToJson()));
     }
     void Unapply() {
         if (!applied || ptr == 0) return;
@@ -370,11 +361,32 @@ class ScrubberMgr {
         return mode == ScrubberMode::Playback;
     }
     ScrubberMgr() {
-        startnew(CoroutineFunc(this.InitScrubberMgr));
+        auto ps = GetApp().PlaygroundScript;
+        if (ps is null) return;
+        auto mgr = Get(GetApp());
+        if (mgr is null) return;
+        auto lastGhostStartTime = GetCurrentGhostTime(mgr);
+        if (lastGhostStartTime > 0) pauseAt = ps.Now - lastGhostStartTime;
+        log_debug("ScubberMgr init pauseAt: " + pauseAt);
     }
     void CyclePlaybackSpeed(bool backwards = false) {
         _pbSpeed = PlaybackSpeeds((int(_pbSpeed) + int(PlaybackSpeeds::LAST) + (backwards ? -1 : 1)) % int(PlaybackSpeeds::LAST));
-        UpdatePlaybackSpeed();
+        switch (_pbSpeed) {
+            case PlaybackSpeeds::x2: SetPlaybackSpeed(2.0, !IsPaused); break;
+            case PlaybackSpeeds::x4: SetPlaybackSpeed(4.0, !IsPaused); break;
+            case PlaybackSpeeds::x0_01: SetPlaybackSpeed(0.01, !IsPaused); break;
+            case PlaybackSpeeds::x0_1: SetPlaybackSpeed(0.1, !IsPaused); break;
+            case PlaybackSpeeds::x0_3: SetPlaybackSpeed(0.3, !IsPaused); break;
+            case PlaybackSpeeds::x0_5: SetPlaybackSpeed(0.5, !IsPaused); break;
+            case PlaybackSpeeds::x0_7: SetPlaybackSpeed(0.7, !IsPaused); break;
+            case PlaybackSpeeds::x1: SetPlaybackSpeed(1.0, !IsPaused); break;
+            case PlaybackSpeeds::nx2: SetPlaybackSpeed(-2.0, !IsPaused); break;
+            case PlaybackSpeeds::nx0_01: SetPlaybackSpeed(-0.01, !IsPaused); break;
+            case PlaybackSpeeds::nx0_1: SetPlaybackSpeed(-0.1, !IsPaused); break;
+            case PlaybackSpeeds::nx0_5: SetPlaybackSpeed(-0.5, !IsPaused); break;
+            case PlaybackSpeeds::nx1: SetPlaybackSpeed(-1.0, !IsPaused); break;
+            default: SetPlaybackSpeed(1.0, !IsPaused);
+        }
     }
     void DoPause() {
         log_debug("DoPause");
@@ -393,18 +405,6 @@ class ScrubberMgr {
         SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
         unpausedFlag = true;
     }
-    void ForceUnpause() {
-        if (IsPaused) TogglePause(pauseAt);
-    }
-    void InitScrubberMgr() {
-        auto ps = GetApp().PlaygroundScript;
-        if (ps is null) return;
-        auto mgr = Get(GetApp());
-        if (mgr is null) return;
-        auto lastGhostStartTime = GetCurrentGhostTime(mgr);
-        if (lastGhostStartTime > 0) pauseAt = ps.Now - lastGhostStartTime;
-        log_debug("ScubberMgr init pauseAt: " + pauseAt);
-    }
     void ResetAll() {
         lastSetGhostOffset = 0;
         pauseAt = 0;
@@ -412,8 +412,10 @@ class ScrubberMgr {
         isScrubbingShouldUnpause = false;
         _pbSpeed = PlaybackSpeeds::x1;
         SetPlaybackSpeed(1.0, true);
-        if (IsPaused) TogglePause(0);
-        ForceUnpause();
+        if (IsPaused) {
+            TogglePause(0);
+            TogglePause(pauseAt);
+        }
         SetProgress(-1);
         DoUnpause();
         MP_Set338Pattern1.Unapply();
@@ -433,10 +435,6 @@ class ScrubberMgr {
             mode = ScrubberMode::Paused;
             DoPause();
         }
-    }
-    void SetPlayback() {
-        _pbSpeed = PlaybackSpeeds::x1;
-        UpdatePlaybackSpeed();
     }
     void SetPlaybackSpeed(float custSpeed, bool setMode = false) {
         playbackSpeed = custSpeed;
@@ -534,24 +532,6 @@ class ScrubberMgr {
             Call_Ghosts_SetStartTime(ps, newStartTime);
         } else if (lastGhostsStartOrSpawnTime > 0 && lastSetStartTime > 0) pauseAt = ps.Now - Math::Min(ps.Now, lastGhostsStartOrSpawnTime);
     }
-    void UpdatePlaybackSpeed() {
-        switch (_pbSpeed) {
-            case PlaybackSpeeds::x2: SetPlaybackSpeed(2.0, !IsPaused); break;
-            case PlaybackSpeeds::x4: SetPlaybackSpeed(4.0, !IsPaused); break;
-            case PlaybackSpeeds::x0_01: SetPlaybackSpeed(0.01, !IsPaused); break;
-            case PlaybackSpeeds::x0_1: SetPlaybackSpeed(0.1, !IsPaused); break;
-            case PlaybackSpeeds::x0_3: SetPlaybackSpeed(0.3, !IsPaused); break;
-            case PlaybackSpeeds::x0_5: SetPlaybackSpeed(0.5, !IsPaused); break;
-            case PlaybackSpeeds::x0_7: SetPlaybackSpeed(0.7, !IsPaused); break;
-            case PlaybackSpeeds::x1: SetPlaybackSpeed(1.0, !IsPaused); break;
-            case PlaybackSpeeds::nx2: SetPlaybackSpeed(-2.0, !IsPaused); break;
-            case PlaybackSpeeds::nx0_01: SetPlaybackSpeed(-0.01, !IsPaused); break;
-            case PlaybackSpeeds::nx0_1: SetPlaybackSpeed(-0.1, !IsPaused); break;
-            case PlaybackSpeeds::nx0_5: SetPlaybackSpeed(-0.5, !IsPaused); break;
-            case PlaybackSpeeds::nx1: SetPlaybackSpeed(-1.0, !IsPaused); break;
-            default: SetPlaybackSpeed(1.0, !IsPaused);
-        }
-    }
 }
 void Main() {
     Meta::StartWithRunContext(Meta::RunContext::BeforeScripts, Loop_BeforeScripts);
@@ -580,7 +560,7 @@ void Main() {
         }
     }
     Meta::StartWithRunContext(Meta::RunContext::AfterMainLoop, ForceGhostAlphaLoop);
-    Hook_UpdateMediatrackerClipCurrentTime.SetApplied(true);
+    Hook_UpdateMediatrackerClipCurrentTime.Apply();
 }
 void OnDestroyed() {
     MP_Set338Pattern1.Unapply();
@@ -596,7 +576,7 @@ void OnEnabled() {
     _OnEnabledOrStart();
 }
 void OnSettingsChanged() {
-    Hook_UpdateMediatrackerClipCurrentTime.SetApplied(true);
+    Hook_UpdateMediatrackerClipCurrentTime.Apply();
 }
 void Render() {
     if (!g_Initialized || GetApp().Editor !is null || !S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
@@ -1098,12 +1078,6 @@ void SetGhostStartTimeNextFrameAfterUnlock() {
     yield();
     Call_Ghosts_SetStartTime(cast<CSmArenaRulesMode>(GetApp().PlaygroundScript), 0);
 }
-void SetGhostStartTimeToMatchPlayer() {
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
-    if (ps is null || cp is null || cp.Players.Length == 0) return;
-    if (cast<CSmPlayer>(cp.Players[0]) !is null) Call_Ghosts_SetStartTime(ps, -1);
-}
 void SetUpWindow() {
     auto bgCol = UI::GetStyleColor(UI::Col::WindowBg);
     auto frameBgCol = UI::GetStyleColor(UI::Col::FrameBg);
@@ -1141,10 +1115,6 @@ void Update_ML_SetGhostLoaded(const string&in wsid) {
     if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
     ghostWsidsLoaded[wsid] = true;
     MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", { "SetGhostLoaded", wsid });
-}
-void Update_ML_SetGhostUnloaded(const string&in wsid) {
-    if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
-    MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", {"SetGhostUnloaded", wsid});
 }
 void Update_ML_SyncAll() {
     ghostWsidsLoaded.DeleteAll();
@@ -1262,15 +1232,12 @@ bool _SpawnPlayer(CMwStack&in, CMwNod@ nod) {
         lastSpawnTime = pg.Now;
         lastGhostsStartOrSpawnTime = lastSpawnTime;
     }
-    if (g_BlockNextSpawnPlayer) {
-        log_warn("Blocking spawn player");
-        g_BlockNextSpawnPlayer = false;
-        return false;
-    }
     log_warn("SpawnPlayer: resetting scrubber state");
     if (scrubberMgr !is null) scrubberMgr.ResetAll();
     startnew(CoroutineFunc(scrubberMgr.ResetAll));
-    startnew(SetGhostStartTimeToMatchPlayer);
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
+    if (ps !is null && cp !is null && cp.Players.Length > 0 && cast<CSmPlayer>(cp.Players[0]) !is null) Call_Ghosts_SetStartTime(ps, -1);
     return true;
 }
 bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
