@@ -700,9 +700,8 @@ void ML_PG_Callback(ref@ r) {
     }
     uint newStartTime = ps.Now - int(pauseAt);
     if (isSpectating) {
-        kinematicsControlPatch.Apply();
-        uint currDur = ps.Now - newStartTime;
-        if (currDur > 0 && App.GameScene !is null) Dev::SetOffset(App.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, currDur);
+        kinematicsControlPatch.Apply();  // enables wheel interactions b/c they get disabled somewhere else
+        if (int(pauseAt) > 0 && App.GameScene !is null) Dev::SetOffset(App.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, ps.Now - newStartTime);
     } else kinematicsControlPatch.Unapply();
     Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
     if (pauseAt > 50.0 && (mode == ScrubberMode::Paused || !unpausedFlag)) {
@@ -769,16 +768,15 @@ void SetCurrentGhostValues() {
     trace('Setting current ghost values (if non null)');
     auto mgr = Get(GetApp());
     if (mgr is null) return;
-    auto maxTime = GetMaxGhostDuration(mgr);
+    uint maxTime = GetMaxGhostDuration(mgr);
     lastSpectatedGhostRaceTime = maxTime;
     lastLoadedGhostRaceTime = maxTime;
     lastSetStartTime = GetCurrentGhostTime(mgr);
     trace('Set current ghost values: ' + lastSetStartTime + ' / ' + lastSpectatedGhostRaceTime);
-    if (IsSpectatingGhost()) {
-        lastSpectatedGhostInstanceId = GetCurrentlySpecdGhostInstanceId(ps);
-        auto g = GetGhostFromInstanceId(mgr, lastSpectatedGhostInstanceId.Value);
-        if (g !is null) lastSpectatedGhostRaceTime = g.GhostModel.RaceTime;
-    }
+    if (!IsSpectatingGhost()) return;
+    lastSpectatedGhostInstanceId = GetCurrentlySpecdGhostInstanceId(ps);
+    auto g = GetGhostFromInstanceId(mgr, lastSpectatedGhostInstanceId.Value);
+    if (g !is null) lastSpectatedGhostRaceTime = g.GhostModel.RaceTime;
 }
 void SetEngineSoundVolumeDB(double volumeDb) {
     auto volumeDbF = Math::Clamp(float(volumeDb), -60., 0.);
@@ -791,63 +789,50 @@ void SetEngineSoundVolumeDB(double volumeDb) {
         wheelSurf.VolumedB = volumeDb + defaultWheelSurfVolume;
     }
     auto boostSound = cast<CPlugSound>(Fids::Preload(Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/SpecialBoost_Loop.Sound.Gbx")));
-    if (boostSound !is null) {
-        if (defaultSpecialBoostVolume < -999.0) defaultSpecialBoostVolume = boostSound.VolumedB;
-        boostSound.VolumedB = volumeDb + defaultSpecialBoostVolume;
-    }
+    if (boostSound is null) return;
+    if (defaultSpecialBoostVolume < -999.0) defaultSpecialBoostVolume = boostSound.VolumedB;
+    boostSound.VolumedB = volumeDb + defaultSpecialBoostVolume;
 }
 void SetGhostClipPlayerPaused(CGameCtnMediaClipPlayer@ player, float timestamp) {
     if (player is null) return;
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, timestamp);
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, timestamp);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TOTAL_TIME, float(-100.0));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP, uint8(0));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE, uint8(0));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3, float(1.0));
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TOTAL_TIME, -100.0f);
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP, uint(0));
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE, uint(0));
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3, 1.0f);
 }
 void SetGhostClipPlayerUnpaused(CGameCtnMediaClipPlayer@ player, float timestamp, float totalTime) {
     if (player is null) return;
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, timestamp);
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, timestamp);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TOTAL_TIME, float(totalTime));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP, uint8(1));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE, uint8(0));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3, uint32(0));
-}
-void SetPaused(double pgGhostProgTime, bool setMode = false) {
-    log_debug("SetPaused: " + pgGhostProgTime);
-    pauseAt = pgGhostProgTime;
-    if (setMode) {
-        mode = ScrubberMode::Paused;
-        DoPause();
-    }
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TOTAL_TIME, totalTime);
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP, uint(1));
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE, uint(0));
+    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3, uint(0));
 }
 void SetPlaybackSpeed(float custSpeed, bool setMode = false) {
     playbackSpeed = custSpeed;
-    if (setMode) {
-        bool wasPlayback = mode == ScrubberMode::Playback;
-        mode = custSpeed == 1.0 ? ScrubberMode::Playback : ScrubberMode::CustomSpeed;
-        if (wasPlayback != (mode == ScrubberMode::Playback)) {
-            if (wasPlayback) DoPause();
-            else DoUnpause();
-        }
-    }
+    if (!setMode) return;
+    bool wasPlayback = mode == ScrubberMode::Playback;
+    mode = custSpeed == 1.0 ? ScrubberMode::Playback : ScrubberMode::CustomSpeed;
+    if (wasPlayback == (mode == ScrubberMode::Playback)) return;
+    if (wasPlayback) DoPause();
+    else DoUnpause();
 }
 void SetProgress(double setProg, bool allowEasing = false) {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     allowEasing = allowEasing && float(maxTime) < 240. * 1000.;
     if (allowEasing && S_ApplyScrubEasing && !UI::IsKeyDown(UI::Key::LeftCtrl)) {
-        auto diff = setProg - pauseAt;
+        double diff = setProg - pauseAt;
         pauseAt = (diff < 0.0 ? -diff : diff) > 0.01 ? (setProg + (pauseAt - setProg) * Math::Clamp(Math::Exp(S_ScrubEasingDecay * (setProg <= 0.0 ? 4.0 : 1.0) * g_DT_sec * -1.0), 0.0, 1.0)) : setProg;
     } else pauseAt = setProg;
-    auto newStartTime = setProg >= 0.0 ? ps.Now - pauseAt : -1.0;
+    double newStartTime = setProg >= 0.0 ? ps.Now - pauseAt : -1.0;
     if (pauseAt < 0.0) pauseAt = 0.0;
-    if (ps !is null) Call_Ghosts_SetStartTime(ps, int(newStartTime));
+    Call_Ghosts_SetStartTime(ps, int(newStartTime));
     if (mode != ScrubberMode::Playback || !unpausedFlag) {
         log_debug("pause via setprog: " + (mode == ScrubberMode::Playback) + ", " + unpausedFlag);
-        auto mgr = Get(GetApp());
-        if (mgr !is null) PauseClipPlayers(mgr, pauseAt / 1000.);
-        else log_debug("ScrubberMgr::SetProgress: mgr is null !?");
+        PauseClipPlayers(Get(GetApp()), pauseAt / 1000.);
     }
     subSecondOffset = pauseAt > 0 ? pauseAt - Math::Floor(pauseAt) : Math::Ceil(pauseAt) - pauseAt;
 }
@@ -858,11 +843,15 @@ void TogglePause(double setProg) {
         mode = playbackSpeed == 1.0 ? ScrubberMode::Playback : ScrubberMode::CustomSpeed;
         DoUnpause();
         if (mode != ScrubberMode::Playback) unpausedFlag = false;
-    } else SetPaused(setProg, true);
+    } else {
+        log_debug("SetPaused: " + setProg);
+        pauseAt = setProg;
+        mode = ScrubberMode::Paused;
+        DoPause();
+    }
 }
 void Unapply() {
-    if (!EngineSounds_applied) return;
-    if (setVolumePtr == 0) throw("setVolumePtr == 0");
+    if (!EngineSounds_applied || setVolumePtr == 0) return;
     Dev::Patch(setVolumePtr, setVolumeOrigBytes);
     EngineSounds_applied = false;
     SetEngineSoundVolumeDB(0.0);
@@ -876,11 +865,6 @@ void Unload() {
     Unapply();
     for (uint i = 0; i < unapplyHookFns.Length; i++) unapplyHookFns[i]();
 }
-void Update_ML_SetGhostLoaded(const string&in wsid) {
-    if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
-    ghostWsidsLoaded[wsid] = true;
-    MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", { "SetGhostLoaded", wsid });
-}
 void Update_ML_SyncAll() {
     ghostWsidsLoaded.DeleteAll();
     auto mgr = Get(GetApp());
@@ -890,7 +874,11 @@ void Update_ML_SyncAll() {
         if (!g.GhostNickname.StartsWith("$")) ghostWsidsLoaded[NadeoServices::LoginToAccountId(g.GhostLogin)] = true;
     }
     auto wsids = ghostWsidsLoaded.GetKeys();
-    for (uint i = 0; i < wsids.Length; i++) Update_ML_SetGhostLoaded(wsids[i]);
+    for (uint i = 0; i < wsids.Length; i++) {
+        if (ghostWsidsLoading.Exists(wsids[i])) ghostWsidsLoading.Delete(wsids[i]);
+        ghostWsidsLoaded[wsids[i]] = true;
+        MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", { "SetGhostLoaded", wsids[i] });
+    }
 }
 void warn_every_60_s(const string&in msg) {
     if (warnTracker is null) return;
@@ -908,7 +896,7 @@ void WatchAndRemoveFadeOut() {
         if (app.Network.ClientManiaAppPlayground is null) continue;
         for (uint i = 0; i < app.Network.ClientManiaAppPlayground.UILayers.Length; i++) {
             auto qf = cast<CGameManialinkQuad>(app.Network.ClientManiaAppPlayground.UILayers[i].LocalPage.GetFirstChild("quad-fade"));
-            if (qf !is null) qf.Size = vec2(0, 0);
+            if (qf !is null) qf.Size = vec2();
         }
         string uid = app.RootMap.EdChallengeId;
         while (app.RootMap !is null && uid == app.RootMap.EdChallengeId) yield();
@@ -951,10 +939,8 @@ bool _Ghost_Add(CMwStack&in stack, CMwNod@) {
         log_trace("Starting DoPause soon b/c adding ghost");
         startnew(DoPause);
     }
-    if (ps !is null) {
-        auto ghost = cast<CGameGhostScript>(stack.CurrentNod(1));
-        if (ghost !is null) lastLoadedGhostRaceTime = ghost.Result.Time;
-    }
+    auto ghost = cast<CGameGhostScript>(stack.CurrentNod(1));
+    if (ghost !is null) lastLoadedGhostRaceTime = ghost.Result.Time;
     startnew(Update_ML_SyncAll);
     return true;
 }
@@ -1050,24 +1036,23 @@ void _OnCameraUpdatePos(uint64 rdx) {
         return;
     }
     auto mgr = Get(GetApp());
-    if (pg is null || mgr is null) return;
+    if (mgr is null) return;
     NGameGhostClips_SClipPlayerGhost@ g = GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg));
-    uint entId = g is null ? 0x0FF00000 : Dev::GetOffsetUint32(g, 0x0);
-    if (entId == 0x0FF00000) {
+    if (g is null) {
         if (Math::Abs(lastLoc.tx * lastLoc.ty * lastLoc.tz) > 0.0001) {
             Dev::Write(rdx, lastLoc);
             Dev::Write(rdx + 0x30, lastFov);
         }
-    } else if (entId & 0x04000000 != 0) {
+        return;
+    }
+    uint entId = Dev::GetOffsetUint32(g, 0x0);
+    if (entId & 0x04000000 != 0) {
         lastLoc = Dev::ReadIso4(rdx);
         lastFov = Dev::ReadVec2(rdx + 0x30);
     } else warn_every_60_s("CameraPolish: entId is not valid: " + Text::Format("%08x", entId));
 }
-void After_UpdateMTClipCurrTime(CMwNod@ rbx) {
-    if (!GPSScrubbing_Active() || !_hasClipTimeToSet) return;
-    if (rbx is null) warn("rbx null");
-    auto clipPlayer = cast<CGameCtnMediaClipPlayer>(rbx);
-    if (clipPlayer is null) warn("clipPlayer null");
+void After_UpdateMTClipCurrTime(CGameCtnMediaClipPlayer@ rbx) {
+    if (rbx is null || !_hasClipTimeToSet || !GPSScrubbing_Active()) return;
     _hasClipTimeToSet = false;
-    Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_CURR_TIME3, _clipTimeToSet);
+    Dev::SetOffset(rbx, O_GHOSTCLIPPLAYER_CURR_TIME3, _clipTimeToSet);
 }
