@@ -285,169 +285,6 @@ class ResetHook : MLHook::HookMLEventsByType {
         ResetAll();
     }
 }
-void CyclePlaybackSpeed(bool backwards = false) {
-    _pbSpeed = PlaybackSpeeds((int(_pbSpeed) + int(PlaybackSpeeds::LAST) + (backwards ? -1 : 1)) % int(PlaybackSpeeds::LAST));
-    switch (_pbSpeed) {
-        case PlaybackSpeeds::x2: SetPlaybackSpeed(2.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x4: SetPlaybackSpeed(4.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_01: SetPlaybackSpeed(0.01, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_1: SetPlaybackSpeed(0.1, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_3: SetPlaybackSpeed(0.3, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_5: SetPlaybackSpeed(0.5, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_7: SetPlaybackSpeed(0.7, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x1: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx2: SetPlaybackSpeed(-2.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx0_01: SetPlaybackSpeed(-0.01, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx0_1: SetPlaybackSpeed(-0.1, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx0_5: SetPlaybackSpeed(-0.5, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx1: SetPlaybackSpeed(-1.0, mode != ScrubberMode::Paused); break;
-        default: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused);
-    }
-}
-void DoPause() {
-    log_debug("DoPause");
-    auto mgr = Get(GetApp());
-    if (mgr is null) return;
-    PauseClipPlayers(mgr, pauseAt / 1000.);
-    unpausedFlag = false;
-}
-void DoUnpause() {
-    log_debug("DoUnpause");
-    auto mgr = Get(GetApp());
-    if (mgr is null) return;
-    float currTime = pauseAt / 1000.;
-    float totalTime = float(GetMaxGhostDuration(mgr)) / 1000.;
-    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
-    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
-    unpausedFlag = true;
-}
-void ResetAll() {
-    lastSetGhostOffset = 0;
-    pauseAt = 0;
-    isScrubbing = false;
-    isScrubbingShouldUnpause = false;
-    _pbSpeed = PlaybackSpeeds::x1;
-    SetPlaybackSpeed(1.0, true);
-    if (mode == ScrubberMode::Paused) {
-        TogglePause(0);
-        TogglePause(pauseAt);
-    }
-    SetProgress(-1);
-    DoUnpause();
-    MP_Set338Pattern1.Unapply();
-    MP_Set338Pattern2.Unapply();
-    kinematicsControlPatch.Unapply();
-    Hook_CameraUpdatePos.Unapply();
-}
-void ScrubWatcher() {
-    while (UI::IsMouseDown(UI::MouseButton::Left)) yield();
-    if (isScrubbingShouldUnpause) DoUnpause();
-    isScrubbing = false;
-}
-void SetPaused(double pgGhostProgTime, bool setMode = false) {
-    log_debug("SetPaused: " + pgGhostProgTime);
-    pauseAt = pgGhostProgTime;
-    if (setMode) {
-        mode = ScrubberMode::Paused;
-        DoPause();
-    }
-}
-void SetPlaybackSpeed(float custSpeed, bool setMode = false) {
-    playbackSpeed = custSpeed;
-    if (setMode) {
-        bool wasPlayback = mode == ScrubberMode::Playback;
-        mode = custSpeed == 1.0 ? ScrubberMode::Playback : ScrubberMode::CustomSpeed;
-        if (wasPlayback != (mode == ScrubberMode::Playback)) {
-            if (wasPlayback) DoPause();
-            else DoUnpause();
-        }
-    }
-}
-void SetProgress(double setProg, bool allowEasing = false) {
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    allowEasing = allowEasing && float(maxTime) < 240. * 1000.;
-    if (allowEasing && S_ApplyScrubEasing && !UI::IsKeyDown(UI::Key::LeftCtrl)) {
-        auto diff = setProg - pauseAt;
-        pauseAt = (diff < 0.0 ? -diff : diff) > 0.01 ? (setProg + (pauseAt - setProg) * Math::Clamp(Math::Exp(S_ScrubEasingDecay * (setProg <= 0.0 ? 4.0 : 1.0) * g_DT_sec * -1.0), 0.0, 1.0)) : setProg;
-    } else pauseAt = setProg;
-    auto newStartTime = setProg >= 0.0 ? ps.Now - pauseAt : -1.0;
-    if (pauseAt < 0.0) pauseAt = 0.0;
-    if (ps !is null) Call_Ghosts_SetStartTime(ps, int(newStartTime));
-    if (mode != ScrubberMode::Playback || !unpausedFlag) {
-        log_debug("pause via setprog: " + (mode == ScrubberMode::Playback) + ", " + unpausedFlag);
-        auto mgr = Get(GetApp());
-        if (mgr !is null) PauseClipPlayers(mgr, pauseAt / 1000.);
-        else log_debug("ScrubberMgr::SetProgress: mgr is null !?");
-    }
-    subSecondOffset = pauseAt > 0 ? pauseAt - Math::Floor(pauseAt) : Math::Ceil(pauseAt) - pauseAt;
-}
-void StartScrubWatcher() {
-    isScrubbing = true;
-    isScrubbingShouldUnpause = mode == ScrubberMode::Playback;
-    if (isScrubbingShouldUnpause) DoPause();
-    startnew(ScrubWatcher);
-}
-void TogglePause(double setProg) {
-    trace("TogglePause: " + setProg);
-    pauseAt = setProg;
-    if (mode == ScrubberMode::Paused) {
-        mode = playbackSpeed == 1.0 ? ScrubberMode::Playback : ScrubberMode::CustomSpeed;
-        DoUnpause();
-        if (mode != ScrubberMode::Playback) unpausedFlag = false;
-    } else SetPaused(setProg, true);
-}
-void Scrubber_Update() {
-    auto app = cast<CTrackMania>(GetApp());
-    auto ps = cast<CSmArenaRulesMode>(app.PlaygroundScript);
-    if (ps is null) return;
-    if (app.ActiveMenus.Length > 0) {
-        auto currFrame = app.ActiveMenus[app.ActiveMenus.Length - 1].CurrentFrame;
-        if (currFrame !is null && currFrame.IdName == "DialogConfirmClose") ResetAll();
-    }
-    bool isSpectating = IsSpectatingGhost();
-    if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) {
-        if (S_SpecCamera < 0x12 || 0x15 < S_SpecCamera) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
-        auto gc = Dev::GetOffsetNod(GetApp(), GetOffset("CGameCtnApp", "GameScene") + 0x10);
-        if (gc !is null) {
-            auto ac = Dev::GetOffsetUint32(gc, 0x1a8);
-            if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, 0x1a8, uint(S_SpecCamera));
-            else warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
-        }
-    }
-    if (!isSpectating) {
-        lastSetForcedCamera = 1;
-        lastSpectatedGhostInstanceId.Value = uint(-1);
-    }
-    auto newStartTime = ps.Now - int(pauseAt);
-    if (isSpectating) kinematicsControlPatch.Apply();
-    else kinematicsControlPatch.Unapply();
-    if (isSpectating) {
-        auto currDur = ps.Now - newStartTime;
-        if (currDur > 0 && app.GameScene !is null) Dev::SetOffset(app.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, currDur);
-    }
-    Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
-    if (pauseAt > 50.0 && (mode == ScrubberMode::Paused || !unpausedFlag)) {
-        MP_Set338Pattern1.Apply();
-        MP_Set338Pattern2.Apply();
-    } else {
-        MP_Set338Pattern1.Unapply();
-        MP_Set338Pattern2.Unapply();
-    }
-    if (mode == ScrubberMode::Paused || isScrubbing) Call_Ghosts_SetStartTime(ps, newStartTime);
-    else if (!unpausedFlag && !isScrubbing && (mode == ScrubberMode::CustomSpeed || playbackSpeed != 1.0)) {
-        auto td = AdvanceClipPlayersByDelta(Get(app), playbackSpeed);
-        if (td.x < 0) {
-            pauseAt = 0.0;
-            DoPause();
-            log_debug("td.x < 0: setting pause to ps.Now: " + pauseAt);
-        } else {
-            pauseAt = double(td.x) * 1000.;
-            subSecondOffset = pauseAt - Math::Floor(pauseAt);
-            log_debug("td.x >= 0: setting pause to: " + pauseAt);
-        }
-        Call_Ghosts_SetStartTime(ps, newStartTime);
-    } else if (lastGhostsStartOrSpawnTime > 0 && lastSetStartTime > 0) pauseAt = ps.Now - Math::Min(ps.Now, lastGhostsStartOrSpawnTime);
-}
 void Main() {
     if (GetApp().PlaygroundScript !is null) {
         auto mgr = Get(GetApp());
@@ -646,6 +483,42 @@ bool CanFindGPSInEntityBlock(CGameCtnMediaBlockEntity@ block) {
 bool CanFindInGameMTForGPS(CGameCtnMediaClipGroup@ clipGroup) {
     if (clipGroup !is null) for (uint i = 0; i < clipGroup.Clips.Length; i++) if (clipGroup.Clips[i] !is null && CanFindGPSInClip(clipGroup.Clips[i])) return true;
     return false;
+}
+void CyclePlaybackSpeed(bool backwards = false) {
+    _pbSpeed = PlaybackSpeeds((int(_pbSpeed) + int(PlaybackSpeeds::LAST) + (backwards ? -1 : 1)) % int(PlaybackSpeeds::LAST));
+    switch (_pbSpeed) {
+        case PlaybackSpeeds::x2: SetPlaybackSpeed(2.0, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::x4: SetPlaybackSpeed(4.0, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::x0_01: SetPlaybackSpeed(0.01, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::x0_1: SetPlaybackSpeed(0.1, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::x0_3: SetPlaybackSpeed(0.3, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::x0_5: SetPlaybackSpeed(0.5, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::x0_7: SetPlaybackSpeed(0.7, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::x1: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::nx2: SetPlaybackSpeed(-2.0, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::nx0_01: SetPlaybackSpeed(-0.01, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::nx0_1: SetPlaybackSpeed(-0.1, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::nx0_5: SetPlaybackSpeed(-0.5, mode != ScrubberMode::Paused); break;
+        case PlaybackSpeeds::nx1: SetPlaybackSpeed(-1.0, mode != ScrubberMode::Paused); break;
+        default: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused);
+    }
+}
+void DoPause() {
+    log_debug("DoPause");
+    auto mgr = Get(GetApp());
+    if (mgr is null) return;
+    PauseClipPlayers(mgr, pauseAt / 1000.);
+    unpausedFlag = false;
+}
+void DoUnpause() {
+    log_debug("DoUnpause");
+    auto mgr = Get(GetApp());
+    if (mgr is null) return;
+    float currTime = pauseAt / 1000.;
+    float totalTime = float(GetMaxGhostDuration(mgr)) / 1000.;
+    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
+    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
+    unpausedFlag = true;
 }
 void ForceGhostAlphaLoop() {
     auto app = GetApp();
@@ -846,6 +719,81 @@ void PauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
     SetGhostClipPlayerPaused(GetMainClipPlayer(mgr), currTime);
     SetGhostClipPlayerPaused(GetPBClipPlayer(mgr), currTime);
 }
+void ResetAll() {
+    lastSetGhostOffset = 0;
+    pauseAt = 0;
+    isScrubbing = false;
+    isScrubbingShouldUnpause = false;
+    _pbSpeed = PlaybackSpeeds::x1;
+    SetPlaybackSpeed(1.0, true);
+    if (mode == ScrubberMode::Paused) {
+        TogglePause(0);
+        TogglePause(pauseAt);
+    }
+    SetProgress(-1);
+    DoUnpause();
+    MP_Set338Pattern1.Unapply();
+    MP_Set338Pattern2.Unapply();
+    kinematicsControlPatch.Unapply();
+    Hook_CameraUpdatePos.Unapply();
+}
+void Scrubber_Update() {
+    auto app = cast<CTrackMania>(GetApp());
+    auto ps = cast<CSmArenaRulesMode>(app.PlaygroundScript);
+    if (ps is null) return;
+    if (app.ActiveMenus.Length > 0) {
+        auto currFrame = app.ActiveMenus[app.ActiveMenus.Length - 1].CurrentFrame;
+        if (currFrame !is null && currFrame.IdName == "DialogConfirmClose") ResetAll();
+    }
+    bool isSpectating = IsSpectatingGhost();
+    if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) {
+        if (S_SpecCamera < 0x12 || 0x15 < S_SpecCamera) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
+        auto gc = Dev::GetOffsetNod(GetApp(), GetOffset("CGameCtnApp", "GameScene") + 0x10);
+        if (gc !is null) {
+            auto ac = Dev::GetOffsetUint32(gc, 0x1a8);
+            if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, 0x1a8, uint(S_SpecCamera));
+            else warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
+        }
+    }
+    if (!isSpectating) {
+        lastSetForcedCamera = 1;
+        lastSpectatedGhostInstanceId.Value = uint(-1);
+    }
+    auto newStartTime = ps.Now - int(pauseAt);
+    if (isSpectating) kinematicsControlPatch.Apply();
+    else kinematicsControlPatch.Unapply();
+    if (isSpectating) {
+        auto currDur = ps.Now - newStartTime;
+        if (currDur > 0 && app.GameScene !is null) Dev::SetOffset(app.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, currDur);
+    }
+    Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
+    if (pauseAt > 50.0 && (mode == ScrubberMode::Paused || !unpausedFlag)) {
+        MP_Set338Pattern1.Apply();
+        MP_Set338Pattern2.Apply();
+    } else {
+        MP_Set338Pattern1.Unapply();
+        MP_Set338Pattern2.Unapply();
+    }
+    if (mode == ScrubberMode::Paused || isScrubbing) Call_Ghosts_SetStartTime(ps, newStartTime);
+    else if (!unpausedFlag && !isScrubbing && (mode == ScrubberMode::CustomSpeed || playbackSpeed != 1.0)) {
+        auto td = AdvanceClipPlayersByDelta(Get(app), playbackSpeed);
+        if (td.x < 0) {
+            pauseAt = 0.0;
+            DoPause();
+            log_debug("td.x < 0: setting pause to ps.Now: " + pauseAt);
+        } else {
+            pauseAt = double(td.x) * 1000.;
+            subSecondOffset = pauseAt - Math::Floor(pauseAt);
+            log_debug("td.x >= 0: setting pause to: " + pauseAt);
+        }
+        Call_Ghosts_SetStartTime(ps, newStartTime);
+    } else if (lastGhostsStartOrSpawnTime > 0 && lastSetStartTime > 0) pauseAt = ps.Now - Math::Min(ps.Now, lastGhostsStartOrSpawnTime);
+}
+void ScrubWatcher() {
+    while (UI::IsMouseDown(UI::MouseButton::Left)) yield();
+    if (isScrubbingShouldUnpause) DoUnpause();
+    isScrubbing = false;
+}
 void SetCurrentGhostValues() {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null) return;
@@ -896,6 +844,58 @@ void SetGhostClipPlayerUnpaused(CGameCtnMediaClipPlayer@ player, float timestamp
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP, uint8(1));
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE, uint8(0));
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3, uint32(0));
+}
+void SetPaused(double pgGhostProgTime, bool setMode = false) {
+    log_debug("SetPaused: " + pgGhostProgTime);
+    pauseAt = pgGhostProgTime;
+    if (setMode) {
+        mode = ScrubberMode::Paused;
+        DoPause();
+    }
+}
+void SetPlaybackSpeed(float custSpeed, bool setMode = false) {
+    playbackSpeed = custSpeed;
+    if (setMode) {
+        bool wasPlayback = mode == ScrubberMode::Playback;
+        mode = custSpeed == 1.0 ? ScrubberMode::Playback : ScrubberMode::CustomSpeed;
+        if (wasPlayback != (mode == ScrubberMode::Playback)) {
+            if (wasPlayback) DoPause();
+            else DoUnpause();
+        }
+    }
+}
+void SetProgress(double setProg, bool allowEasing = false) {
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+    allowEasing = allowEasing && float(maxTime) < 240. * 1000.;
+    if (allowEasing && S_ApplyScrubEasing && !UI::IsKeyDown(UI::Key::LeftCtrl)) {
+        auto diff = setProg - pauseAt;
+        pauseAt = (diff < 0.0 ? -diff : diff) > 0.01 ? (setProg + (pauseAt - setProg) * Math::Clamp(Math::Exp(S_ScrubEasingDecay * (setProg <= 0.0 ? 4.0 : 1.0) * g_DT_sec * -1.0), 0.0, 1.0)) : setProg;
+    } else pauseAt = setProg;
+    auto newStartTime = setProg >= 0.0 ? ps.Now - pauseAt : -1.0;
+    if (pauseAt < 0.0) pauseAt = 0.0;
+    if (ps !is null) Call_Ghosts_SetStartTime(ps, int(newStartTime));
+    if (mode != ScrubberMode::Playback || !unpausedFlag) {
+        log_debug("pause via setprog: " + (mode == ScrubberMode::Playback) + ", " + unpausedFlag);
+        auto mgr = Get(GetApp());
+        if (mgr !is null) PauseClipPlayers(mgr, pauseAt / 1000.);
+        else log_debug("ScrubberMgr::SetProgress: mgr is null !?");
+    }
+    subSecondOffset = pauseAt > 0 ? pauseAt - Math::Floor(pauseAt) : Math::Ceil(pauseAt) - pauseAt;
+}
+void StartScrubWatcher() {
+    isScrubbing = true;
+    isScrubbingShouldUnpause = mode == ScrubberMode::Playback;
+    if (isScrubbingShouldUnpause) DoPause();
+    startnew(ScrubWatcher);
+}
+void TogglePause(double setProg) {
+    trace("TogglePause: " + setProg);
+    pauseAt = setProg;
+    if (mode == ScrubberMode::Paused) {
+        mode = playbackSpeed == 1.0 ? ScrubberMode::Playback : ScrubberMode::CustomSpeed;
+        DoUnpause();
+        if (mode != ScrubberMode::Playback) unpausedFlag = false;
+    } else SetPaused(setProg, true);
 }
 void Unapply() {
     if (!EngineSounds_applied) return;
