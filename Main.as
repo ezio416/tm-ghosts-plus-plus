@@ -126,7 +126,7 @@ class FunctionHookHelper : HookHelper {
         functionPtr = patternPtr + offset + 5 + origCallRelOffset;
         auto newCallRelOffset = int32(functionPtr - cavePtr - 5);
         if (cavePtr + 5 + newCallRelOffset != patternPtr + offset + 5 + origCallRelOffset) {
-            NotifyWarning("bad new call offset. cavePtr: " + cavePtr + ", newCallRelOffset: " + newCallRelOffset + ", origCallRelOffset: " + origCallRelOffset + ", functionPtr: " + functionPtr + ", patternPtr: " + patternPtr + ", offset: " + offset);
+            warn("bad new call offset. cavePtr: " + cavePtr + ", newCallRelOffset: " + newCallRelOffset + ", origCallRelOffset: " + origCallRelOffset + ", functionPtr: " + functionPtr + ", patternPtr: " + patternPtr + ", offset: " + offset);
             HookHelper::Unapply();
             return false;
         }
@@ -136,7 +136,7 @@ class FunctionHookHelper : HookHelper {
     bool Unapply() override {
         if (hookInfo is null) return true;
         if (functionPtr == 0 || cavePtr == 0) {
-            NotifyWarning("bad function ptr or cave ptr. function ptr: " + functionPtr + ", cave ptr: " + cavePtr + ". Failed to unapply hook for " + functionName);
+            warn("bad function ptr or cave ptr. function ptr: " + functionPtr + ", cave ptr: " + cavePtr + ". Failed to unapply hook for " + functionName);
             return false;
         }
         Dev::Write(cavePtr + 1, origCallRelOffset);
@@ -242,7 +242,7 @@ class MemPatcher {
                 if (newBytes[i].Length == 0) throw("empty newBytes passed");
                 string orig = Dev::Read(ptr + offsets[i], (newBytes[i].Trim().Length + 1) / 3);
                 if (orig != expected[i]) {
-                    NotifyError("MemPatcher: Expected " + expected[i] + " at " + offsets[i] + " but found " + orig);
+                    error("MemPatcher: Expected " + expected[i] + " at " + offsets[i] + " but found " + orig);
                     return;
                 }
             }
@@ -268,7 +268,7 @@ class MemPatcher {
             }
         }
         applied = false;
-        if (ptr == 0) NotifyError("MemPatcher: Pattern(s) not found: " + Json::Write(patterns.ToJson()));
+        if (ptr == 0) error("MemPatcher: Pattern(s) not found: " + Json::Write(patterns.ToJson()));
     }
     void Unapply() {
         if (!applied || ptr == 0) return;
@@ -387,7 +387,12 @@ void Render() {
         } else Unapply();
         UI::SameLine();
         if (UI::Button(tostring(S_SpecCamera) + "##scrubber-spec-cam")) S_SpecCamera = S_SpecCamera == ScrubberSpecCamera::None ? ScrubberSpecCamera::Cam1 : S_SpecCamera == ScrubberSpecCamera::Cam1 ? ScrubberSpecCamera::Cam2 : S_SpecCamera == ScrubberSpecCamera::Cam2 ? ScrubberSpecCamera::Cam3 : S_SpecCamera == ScrubberSpecCamera::Cam3 ? ScrubberSpecCamera::BW : ScrubberSpecCamera::None;
-        if (startedScrub) StartScrubWatcher();
+        if (startedScrub) {
+            isScrubbing = true;
+            isScrubbingShouldUnpause = mode == ScrubberMode::Playback;
+            if (isScrubbingShouldUnpause) DoPause();
+            startnew(ScrubWatcher);
+        }
         if (clickTogglePause && !isScrubbing) TogglePause(pauseAt + 5.0 * playbackSpeed);
         else if (lastSetStartTime < 0 && !isScrubbing) pauseAt = t;
         else if (((t * setProg == 0. && t != setProg) || (t > 0.)) && Math::Abs(t - setProg) > 0.01f) {
@@ -745,18 +750,6 @@ void ML_PG_Callback(ref@ r) {
         Call_Ghosts_SetStartTime(ps, newStartTime);
     } else if (lastGhostsStartOrSpawnTime > 0 && lastSetStartTime > 0) pauseAt = ps.Now - Math::Min(ps.Now, lastGhostsStartOrSpawnTime);
 }
-void Notify(const string&in msg) {
-    UI::ShowNotification(Meta::ExecutingPlugin().Name, msg);
-    trace("Notified: " + msg);
-}
-void NotifyError(const string&in msg) {
-    warn(msg);
-    UI::ShowNotification(Meta::ExecutingPlugin().Name + ": Error", msg, vec4(.9, .3, .1, .3), 12000);
-}
-void NotifyWarning(const string&in msg, const int time = 12000) {
-    warn(msg);
-    UI::ShowNotification(Meta::ExecutingPlugin().Name + ": Warning", msg, vec4(.7, .4, .1, .3), time);
-}
 void PauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
     SetGhostClipPlayerPaused(GetMainClipPlayer(mgr), currTime);
     SetGhostClipPlayerPaused(GetPBClipPlayer(mgr), currTime);
@@ -872,12 +865,6 @@ void SetProgress(double setProg, bool allowEasing = false) {
     }
     subSecondOffset = pauseAt > 0 ? pauseAt - Math::Floor(pauseAt) : Math::Ceil(pauseAt) - pauseAt;
 }
-void StartScrubWatcher() {
-    isScrubbing = true;
-    isScrubbingShouldUnpause = mode == ScrubberMode::Playback;
-    if (isScrubbingShouldUnpause) DoPause();
-    startnew(ScrubWatcher);
-}
 void TogglePause(double setProg) {
     trace("TogglePause: " + setProg);
     pauseAt = setProg;
@@ -923,9 +910,8 @@ void warn_every_60_s(const string&in msg) {
     if (warnTracker is null) return;
     if (warnTracker.Exists(msg)) {
         if (Time::Now - uint(warnTracker[msg]) < 60000) return;
-    } else NotifyWarning(msg);
+    } else warn(msg);
     warnTracker[msg] = Time::Now;
-    warn(msg);
 }
 void WatchAndRemoveFadeOut() {
     auto app = GetApp();
