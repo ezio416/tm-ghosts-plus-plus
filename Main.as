@@ -1,17 +1,10 @@
-const string   CACHE_FAVORITES_FILE          = IO::FromStorageFolder("favorite_players.jsons");
 const string   CACHE_LOGINS_FILE             = IO::FromStorageFolder("player_names.jsons");
 const string   configUrl                     = "https://openplanet.dev/plugin/ghosts-pp/config/version-compat";
-const string   GHOSTS_DIR                    = IO::FromStorageFolder("ghosts/");
 const uint16   GhostInstIdsOffset            = GetOffset("NGameGhostClips_SMgr", "Ghosts") + 0x10;
-const string   HTTP_BASE_URL                 = "http://127.0.0.1:" + 29907 + "/";
-const string   INDEX_GHOSTS_FILE             = IO::FromStorageFolder("ghost_index.jsons");
 const string[] KnownSafeVersions             = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
-const uint16   O_APP_CURR_PG                 = GetOffset("CTrackMania", "CurrentPlayground");
 const uint16   O_APP_GAMECAM                 = GetOffset("CGameCtnApp", "GameScene") + 0x10;
 const uint16   O_CSMARENARULES_MAXGHOSTALPHA = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
 const uint16   O_GAMECTNAPP_BACKTOMENUCALLED = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
-const string   PluginName                    = Meta::ExecutingPlugin().Name;
-const int      TABLE_FLAGS                   = UI::TableFlags::SizingStretchProp | UI::TableFlags::RowBg;
 [Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                                                                                                      bool               S_ScrubberWhenUIOff               = true;
 [Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                                                                                                                 bool               S_ScrubberWhenOverlayOff          = true;
 [Setting category="Scrubber Size / Pos" name="Center Scrubber (X axis; \\$f80Overrides X Position\\$z)"]                                                                                              bool               S_ScrubberCenterX                 = true;
@@ -150,7 +143,6 @@ bool                     showAdvanced                           = false;
 vec2                     size;
 vec2                     spacing;
 SpectateHook             spectateHook;
-ClearTask@[]             tasksToClear;
 string                   TmGameVersion;
 ToggleHook               toggleHook;
 UnapplyHookFn@[]         unapplyHookFns;
@@ -160,8 +152,6 @@ int16 get_O_GCP_CONSTS_OFF() {
     if (_o_gcp_consts_off == 0) {
         _o_gcp_consts_off = int16(GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks")) - 0x58;
         if (TmGameVersion.Length == 0) TmGameVersion = GetApp().SystemPlatform.ExeVersion;
-        warn("Adjusting GCP consts offset for version since >= 24-6-20: " + TmGameVersion + "; new offset: " + _o_gcp_consts_off);
-        warn("O_GHOSTCLIPPLAYER_CURR_TIME: " + Text::Format("0x%04x", O_GHOSTCLIPPLAYER_CURR_TIME));
     }
     return _o_gcp_consts_off;
 }
@@ -248,32 +238,6 @@ class AnimMgr {
         }
         animOut = Math::Min(clampMax, -(t * (t - 2.)));
         return animOut > 0.;
-    }
-}
-class ClearTask {
-    CMwNod@                 nod;
-    bool                    released = false;
-    CWebServicesTaskResult@ task;
-    CGameUserManagerScript@ get_userMgr() {
-        return cast<CGameUserManagerScript>(nod);
-    }
-    CGameDataFileManagerScript@ get_dataFileMgr() {
-        return cast<CGameDataFileManagerScript>(nod);
-    }
-    CGameScoreAndLeaderBoardManagerScript@ get_scoreMgr() {
-        return cast<CGameScoreAndLeaderBoardManagerScript>(nod);
-    }
-    ClearTask(CWebServicesTaskResult@ task, CMwNod@ owner) {
-        @this.task = task;
-        @nod = owner;
-    }
-    void Release() {
-        if (released) return;
-        released = true;
-        if (userMgr !is null) userMgr.TaskResult_Release(task.Id);
-        else if (dataFileMgr !is null) dataFileMgr.TaskResult_Release(task.Id);
-        else if (scoreMgr !is null) scoreMgr.TaskResult_Release(task.Id);
-        else warn("ClearTask.Release called but I don't know how to handle this type: " + Reflection::TypeOf(nod).Name);
     }
 }
 class FunctionHookHelper : HookHelper {
@@ -886,7 +850,6 @@ void Main() {
     if (!KnownSafe) while (!GameVersionSafe || GetApp().RootMap !is null) yield();
     Meta::StartWithRunContext(Meta::RunContext::BeforeScripts, Loop_BeforeScripts);
     startnew(MapCoro);
-    startnew(ClearTaskCoro);
     Dev::InterceptProc("CSmArenaRulesMode", "Ghosts_SetStartTime", _Ghosts_SetStartTime);
     Dev::InterceptProc("CSmArenaRulesMode", "SpawnPlayer", _SpawnPlayer);
     Dev::InterceptProc("CSmArenaRulesMode", "RespawnPlayer", _RespawnPlayer);
@@ -1157,14 +1120,6 @@ bool CanFindGPSInEntityBlock(CGameCtnMediaBlockEntity@ block) {
 bool CanFindInGameMTForGPS(CGameCtnMediaClipGroup@ clipGroup) {
     if (clipGroup !is null) for (uint i = 0; i < clipGroup.Clips.Length; i++) if (clipGroup.Clips[i] !is null && CanFindGPSInClip(clipGroup.Clips[i])) return true;
     return false;
-}
-void ClearTaskCoro() {
-    while (true) {
-        yield();
-        if (tasksToClear.Length == 0) continue;
-        for (uint i = 0; i < tasksToClear.Length; i++) tasksToClear[i].Release();
-        tasksToClear = {};
-    }
 }
 float Clip_GetDuration(CGameCtnMediaClip@ clip) {
     if (clip is null) return 0;
@@ -1895,10 +1850,6 @@ double UpdateMaxScrubberTime(CSmArenaRulesMode@ ps = null, bool resetBeforeUpdat
     maxTime = resetBeforeUpdate ? 0.0 : Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
     if (ps !is null && IsSpectatingGhost()) UnlockPlaygroundTimer(ps);
     return maxTime;
-}
-void WaitAndClearTaskLater(CWebServicesTaskResult@ task, CMwNod@ owner) {
-    while (task.IsProcessing) yield();
-    tasksToClear.InsertLast(ClearTask(task, owner));
 }
 void warn_every_60_s(const string&in msg) {
     if (warnTracker is null) return;
