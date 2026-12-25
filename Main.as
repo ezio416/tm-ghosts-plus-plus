@@ -333,20 +333,16 @@ void OnSettingsChanged() {
 void Render() {
     if (!g_Initialized || GetApp().Editor !is null || !S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
-    if (cp is null || (GetApp().Network.PlaygroundClientScriptAPI !is null && GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed)) return;
+    if (cp is null || GetApp().Network.PlaygroundClientScriptAPI is null || GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed) return;
     if (GPSScrubbing_Active()) {
         if (UI::Begin("gpsscrub", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
             auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
             auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
-            uint pgNow = pcsapi is null ? 0 : pcsapi.GameTime;
-            double t = pgNow - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
-            UI::SetNextItemWidth(UI::GetContentRegionAvail().x / UI::GetScale());
+            double t = pcsapi.GameTime - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
             int64 maxTime = int64(_activeClipDuration * 1000.0);
-            string labelTime = Time::Format(int64(Math::Abs(t)));
-            if (t < 0) labelTime = "-" + labelTime;
-            auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), labelTime + " / " + Time::Format(maxTime), UI::SliderFlags::NoInput);
+            auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), (t < 0 ? "-" : "") + Time::Format(int64(Math::Abs(t))) + " / " + Time::Format(maxTime), UI::SliderFlags::NoInput);
             if (UI::IsItemClicked() || setProg != t) {
-                Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pgNow - ((uint(setProg) > pgNow) ? pgNow : uint(setProg)));
+                Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pcsapi.GameTime - ((uint(setProg) > pcsapi.GameTime) ? pcsapi.GameTime : uint(setProg)));
                 _hasClipTimeToSet = true;
                 _clipTimeToSet = setProg / 1000.0;
             }
@@ -356,11 +352,10 @@ void Render() {
     }
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
-    bool isSpectating = IsSpectatingGhost();
     auto player = cp.Players.Length > 0 ? cast<CSmPlayer>(cp.Players[0]) : null;
     int playerStartTime = player !is null ? player.StartTime : 0;
-    auto @mgr = Get(GetApp());
-    if (!isSpectating || mgr is null) return;
+    auto mgr = Get(GetApp());
+    if (!IsSpectatingGhost() || mgr is null) return;
     if (UI::Begin("scrubber", UI::WindowFlags::NoTitleBar)) {
         double t = (double(ps.Now) - Math::Max(playerStartTime, lastGhostsStartOrSpawnTime)) + double(subSecondOffset);
         float setProg = pauseAt;
@@ -628,7 +623,8 @@ bool GPSScrubbing_Active() {
         _lastMapAuthorTime = GetApp().RootMap.TMObjective_AuthorTime;
         _lastMapHasGPSCheck = CanFindInGameMTForGPS(GetApp().RootMap.ClipGroupInGame);
     }
-    if (!_lastMapHasGPSCheck || !IsPlayerDriving()) return false;
+    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
+    if (!_lastMapHasGPSCheck || !(cp !is null && cp.GameTerminals.Length > 0 && (cp.GameTerminals[0].UISequence_Current == SGamePlaygroundUIConfig::EUISequence::Finish || (cp.GameTerminals[0].UISequence_Current == SGamePlaygroundUIConfig::EUISequence::Playing && cp.GameTerminals[0].GUIPlayer !is null && cp.GameTerminals[0].GUIPlayer is cp.GameTerminals[0].ControlledPlayer)))) return false;
     auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
     if (clipPlayer is null || clipPlayer.Clip is null) return false;
     if (Dev::GetOffsetFloat(clipPlayer, O_GHOSTCLIPPLAYER_TIME_SPEED_3) == 0.0) {
@@ -646,12 +642,6 @@ void InitGP() {
     startnew(WatchAndRemoveFadeOut);
     trace('init done');
     g_Initialized = true;
-}
-bool IsPlayerDriving() {
-    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
-    if (cp is null || cp.GameTerminals.Length == 0) return false;
-    if (cp.GameTerminals[0].UISequence_Current == SGamePlaygroundUIConfig::EUISequence::Finish) return true;
-    return cp.GameTerminals[0].UISequence_Current != SGamePlaygroundUIConfig::EUISequence::Playing || cp.GameTerminals[0].GUIPlayer is null || cp.GameTerminals[0].ControlledPlayer is null ? false : cp.GameTerminals[0].GUIPlayer is cp.GameTerminals[0].ControlledPlayer;
 }
 bool IsSpectatingGhost(CGamePlaygroundScript@ ps = null) {
     if (ps is null) {
