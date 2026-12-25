@@ -78,7 +78,6 @@ UI::Font@                g_fontLarge;
 UI::Font@                g_fontLarger;
 UI::Font@                g_fontMono;
 UI::Font@                g_fontStd;
-GhostFinder@             g_GhostFinder;
 bool                     g_Initialized                          = false;
 int                      g_NvgFont                              = nvg::LoadFont("DroidSans.ttf");
 int                      g_NvgFontBold                          = nvg::LoadFont("DroidSans-bold.ttf");
@@ -258,13 +257,6 @@ class FunctionHookHelperAsync : FunctionHookHelper {
         Unapply();
     }
 }
-class GhostFinder {
-    string uid;
-    GhostFinder() {
-        trace('GhostFinder init');
-        uid = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
-    }
-}
 class HookHelper {
     string             functionName;
     Dev::HookInfo@     hookInfo;
@@ -373,77 +365,6 @@ class MemPatcher {
         if (!applied || ptr == 0) return;
         applied = false;
         for (uint i = 0; i < newBytes.Length; i++) Dev::Patch(ptr + offsets[i], origBytes[i]);
-    }
-}
-class RawBuffer {
-    uint64 ptr;
-    uint   size;
-    bool   structBehindPtr = false;
-    uint get_Length() {
-        return Dev::ReadUInt32(ptr + 0x8);
-    }
-    RawBuffer(uint64 bufPtr, uint structSize = 0x8, bool structBehindPointer = false) {
-        _Setup(bufPtr, structSize, structBehindPointer);
-    }
-    RawBufferElem@ opIndex(uint i) {
-        if (i >= Length) throw("RawBufferElem out of range!");
-        uint64 ptr2 = Dev::ReadUInt64(ptr);
-        uint elStartOffset = i * size;
-        if (structBehindPtr) {
-            ptr2 = Dev::ReadUInt64(ptr2 + i * 0x8);
-            elStartOffset = 0;
-        }
-        return RawBufferElem(ptr2 + elStartOffset, size);
-    }
-    void _Setup(uint64 bufPtr, uint structSize, bool structBehindPtr) {
-        if (bufPtr > 0x40000000000 || bufPtr % 8 != 0 || bufPtr == 0) throw("Bad buffer pointer: " + Text::FormatPointer(bufPtr));
-        this.ptr = bufPtr;
-        size = structSize;
-        this.structBehindPtr = structBehindPtr;
-    }
-}
-class RawBufferElem {
-    uint64 ptr;
-    uint   size;
-    RawBufferElem(uint64 ptr, uint size) {
-        this.ptr = ptr;
-        this.size = size;
-    }
-    uint64 opIndex(uint i) {
-        uint o = i * 0x8;
-        CheckOffset(o, 8);
-        return ptr + o;
-    }
-    void CheckOffset(uint o, uint len) {
-        if (o + len > size) throw("index out of range: " + o + " + " + len);
-    }
-    RawBuffer@ GetBuffer(uint o, uint size) {
-        CheckOffset(o, 16);
-        return RawBuffer(ptr + o, size, false);
-    }
-    int32 GetInt32(uint o) {
-        CheckOffset(o, 4);
-        return Dev::ReadInt32(ptr + o);
-    }
-    uint8 GetUint8(uint o) {
-        CheckOffset(o, 1);
-        return Dev::ReadUInt8(ptr + o);
-    }
-    uint32 GetUint32(uint o) {
-        CheckOffset(o, 4);
-        return Dev::ReadUInt32(ptr + o);
-    }
-    uint64 GetUint64(uint o) {
-        CheckOffset(o, 8);
-        return Dev::ReadUInt64(ptr + o);
-    }
-    void SetInt32(uint o, int value) {
-        CheckOffset(o, 4);
-        Dev::Write(ptr + o, value);
-    }
-    void SetUint32(uint o, uint value) {
-        CheckOffset(o, 4);
-        Dev::Write(ptr + o, value);
     }
 }
 class ResetHook : MLHook::HookMLEventsByType {
@@ -710,7 +631,6 @@ void Main() {
             trace("starting watch loop on init because we're spectating a ghost");
             g_SaveGhostTab.StartWatchGhostsLoopLoop();
         }
-        @g_GhostFinder = GhostFinder();
     }
     Meta::StartWithRunContext(Meta::RunContext::AfterMainLoop, ForceGhostAlphaLoop);
 }
@@ -1343,7 +1263,6 @@ void MapCoro() {
         lastSpectatedGhostRaceTime = 0;
         lastLoadedGhostRaceTime = 0;
         maxTime = 0.;
-        if (s_currMap.Length > 0) @g_GhostFinder = GhostFinder();
         if (scrubberMgr is null) return;
         scrubberMgr.ResetAll();
         Unapply();
