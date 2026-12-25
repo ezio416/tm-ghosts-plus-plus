@@ -3861,12 +3861,6 @@ bool _SpawnPlayer(CMwStack&in, CMwNod@ nod) {
     startnew(SetGhostStartTimeToMatchPlayer);
     return true;
 }
-bool _Spectator_SetForcedTarget_Clear(CMwStack&in) {
-    if (!g_BlockNextClearForcedTarget) return true;
-    warn("Blocking clear forced target");
-    g_BlockNextClearForcedTarget = false;
-    return false;
-}
 bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
     if (lastBlockedSetStartTimeNow + 25 >= Time::Now && IsSpectatingGhost()) {
         log_trace("blocking SetForcedTarget_Ghost due to blocked SetStartTime Now");
