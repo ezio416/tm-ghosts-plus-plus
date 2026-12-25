@@ -759,10 +759,6 @@ vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 
     Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
     return vec2(t, d);
 }
-void AfterWindowEnd() {
-    UI::PopStyleColor(5);
-    UI::PopFont();
-}
 bool Apply() {
     if (EngineSounds_applied) return true;
     if (setVolumePtr == 0) setVolumePtr = Dev::FindPattern("F3 0F 11 3F F3 0F 11 83 ?? 00 00 00 F3 0F 11 73 ?? E9 ?? ?? ?? ?? 48 8B 03 48 8D 7B ?? BA 00 30 01 10");
@@ -964,7 +960,8 @@ void DrawScrubber() {
             }
         }
         UI::End();
-        AfterWindowEnd();
+        UI::PopStyleColor(5);
+        UI::PopFont();
         if (S_ShowInputsWhileSpectatingGhosts && (UI::IsGameUIVisible() || S_ShowInputsWhenUIHidden)) {
             auto gc = Dev::GetOffsetNod(GetApp(), O_APP_GAMECAM);
             uint visId = gc is null ? 0x0FF00000 : Dev::GetOffsetUint32(gc, 0x2c8);
@@ -1061,7 +1058,8 @@ void DrawScrubber() {
         if (Within(UI::GetMousePos(), vec4(UI::GetWindowPos(), UI::GetWindowSize()))) lastHover = Time::Now;
     }
     UI::End();
-    AfterWindowEnd();
+    UI::PopStyleColor(5);
+    UI::PopFont();
 }
 bool DrawUnlockTimelineButton(CSmArenaRulesMode@ ps) {
     UI::BeginDisabled(IsTimerUnlocked(ps) || IsPlayerDriving());
