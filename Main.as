@@ -40,7 +40,6 @@ bool                     g_Initialized                          = false;
 uint16                   GhostClipsMgrOffset                    = 0;
 dictionary               ghostWsidsLoaded;
 dictionary               ghostWsidsLoading;
-FunctionHookHelperAsync@ Hook_CameraUpdatePos                   = FunctionHookHelperAsync("E8 ?? ?? ?? ?? 8B F0 85 C0 74 ?? 8B 43 08", 0x0, 0x0, "_OnCameraUpdatePos");
 FunctionHookHelper@      Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 0x8, 0x0, "After_UpdateMTClipCurrTime");
 bool                     isScrubbing                            = false;
 bool                     isScrubbingShouldUnpause               = false;
@@ -138,32 +137,6 @@ class FunctionHookHelper : HookHelper {
         }
         Dev::Write(cavePtr + 1, origCallRelOffset);
         return HookHelper::Unapply();
-    }
-}
-class FunctionHookHelperAsync : FunctionHookHelper {
-    bool keepLooping    = true;
-    bool setAppliedFlag = false;
-    bool setAppliedVal  = false;
-    FunctionHookHelperAsync(const string&in pattern, uint offset, uint padding, const string&in functionName) {
-        super(pattern, offset, padding, functionName);
-        startnew(CoroutineFunc(_InnerLoop));
-    }
-    void _InnerLoop() {
-        while (keepLooping) {
-            yield();
-            if (setAppliedFlag) {
-                setAppliedFlag = false;
-                SetApplied(setAppliedVal);
-            }
-        }
-    }
-    void SetAppliedSoon(bool v) {
-        setAppliedFlag = true;
-        setAppliedVal = v;
-    }
-    void Stop() {
-        keepLooping = false;
-        Unapply();
     }
 }
 class HookHelper {
@@ -316,7 +289,6 @@ void OnDestroyed() {
     MP_Set338Pattern1.Unapply();
     MP_Set338Pattern2.Unapply();
     kinematicsControlPatch.Unapply();
-    Hook_CameraUpdatePos.Stop();
     Unload();
 }
 void OnDisabled() {
@@ -702,7 +674,6 @@ void ML_PG_Callback(ref@ r) {
         kinematicsControlPatch.Apply();  // enables wheel interactions b/c they get disabled somewhere else
         if (int(pauseAt) > 0 && App.GameScene !is null) Dev::SetOffset(App.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, ps.Now - newStartTime);
     } else kinematicsControlPatch.Unapply();
-    Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
     if (pauseAt > 50.0 && (mode == ScrubberMode::Paused || !unpausedFlag)) {
         MP_Set338Pattern1.Apply();
         MP_Set338Pattern2.Apply();
@@ -754,7 +725,6 @@ void ResetAll() {
     MP_Set338Pattern1.Unapply();
     MP_Set338Pattern2.Unapply();
     kinematicsControlPatch.Unapply();
-    Hook_CameraUpdatePos.Unapply();
 }
 void ScrubWatcher() {
     while (UI::IsMouseDown(UI::MouseButton::Left)) yield();
@@ -1014,29 +984,6 @@ bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
     lastSpectatedGhostRaceTime = ghost is null ? 0 : ghost.GhostModel.RaceTime;
     startnew(WatchGhostsToLoopThem);
     return true;
-}
-void _OnCameraUpdatePos(uint64 rdx) {
-    auto pg = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    if (pg is null || !IsSpectatingGhost(pg)) return;
-    if (rdx < 0x0FFFFFFF) {
-        warn_every_60_s("Very low pointer value: " + Text::FormatPointer(rdx));
-        return;
-    }
-    auto mgr = Get(GetApp());
-    if (mgr is null) return;
-    NGameGhostClips_SClipPlayerGhost@ g = GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg));
-    if (g is null) {
-        if (Math::Abs(lastLoc.tx * lastLoc.ty * lastLoc.tz) > 0.0001) {
-            Dev::Write(rdx, lastLoc);
-            Dev::Write(rdx + 0x30, lastFov);
-        }
-        return;
-    }
-    uint entId = Dev::GetOffsetUint32(g, 0x0);
-    if (entId & 0x04000000 != 0) {
-        lastLoc = Dev::ReadIso4(rdx);
-        lastFov = Dev::ReadVec2(rdx + 0x30);
-    } else warn_every_60_s("CameraPolish: entId is not valid: " + Text::Format("%08x", entId));
 }
 void After_UpdateMTClipCurrTime(CGameCtnMediaClipPlayer@ rbx) {
     if (rbx is null || !_hasClipTimeToSet || !GPSScrubbing_Active()) return;
