@@ -342,7 +342,7 @@ void Render() {
             int64 maxTime = int64(_activeClipDuration * 1000.0);
             auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), (t < 0 ? "-" : "") + Time::Format(int64(Math::Abs(t))) + " / " + Time::Format(maxTime), UI::SliderFlags::NoInput);
             if (UI::IsItemClicked() || setProg != t) {
-                Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pcsapi.GameTime - ((uint(setProg) > pcsapi.GameTime) ? pcsapi.GameTime : uint(setProg)));
+                Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pcsapi.GameTime - ((int(setProg) > pcsapi.GameTime) ? pcsapi.GameTime : int(setProg)));
                 _hasClipTimeToSet = true;
                 _clipTimeToSet = setProg / 1000.0;
             }
