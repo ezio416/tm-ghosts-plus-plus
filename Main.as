@@ -133,7 +133,6 @@ vec2                     pos;
 bool                     requestEnded                           = true;
 bool                     requestStarted                         = true;
 ResetHook                resetHook;
-bool                     S_AutoUnlockTimelineSolo               = false;
 string                   s_currMap;
 vec2                     screen;
 vec2                     screenScaled;
@@ -1231,12 +1230,6 @@ void DrawScrubber() {
     }
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (ps is null) return;
-    if (S_AutoUnlockTimelineSolo) {
-        if (!S_AutoUnlockTimelineSolo || ps is null || GetApp().Editor !is null || IsTimerUnlocked(ps) || ps.UIManager.UIAll.UISequence == 0 || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::UIInteraction || ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::EndRound || IsPlayerDriving() || !IsSpectatingGhost(ps) || int(ps.Now) < 0 || ps.Now < 3500) return;
-        log_info("Auto-unlocking timeline; ps.Now: " + ps.Now + "; ps.StartTime: " + ps.StartTime + "; ps.UIManager.UIAll.UISequence: " + ps.UIManager.UIAll.UISequence);
-        UnlockPlaygroundTimer(ps);
-        startnew(ManuallyAdvanceScrubberAfterAutoUnlock);
-    }
     if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
     bool isSpectating = IsSpectatingGhost();
     auto player = cp.Players.Length > 0 ? cast<CSmPlayer>(cp.Players[0]) : null;
@@ -1532,27 +1525,6 @@ void Loop_BeforeScripts() {
         }
         yield();
     }
-}
-void ManuallyAdvanceScrubberAfterAutoUnlock() {
-    if (_MASAAU_Running) return;
-    _MASAAU_Running = true;
-    yield(5);
-    _MASAAU_Running = false;
-    if (scrubberMgr is null) return;
-    _MASAAU_Running = true;
-    double startProg = scrubberMgr.pauseAt;
-    double prog = 0.0;
-    scrubberMgr.SetProgress(prog);
-    uint i = 0;
-    for (; i < 100; i++) {
-        yield();
-        if (scrubberMgr is null) return;
-        if (scrubberMgr.pauseAt > 200.0 && scrubberMgr.pauseAt > prog && scrubberMgr.pauseAt != startProg) break;
-        UpdateMaxScrubberTime();
-        scrubberMgr.SetProgress((prog += g_DT), false);
-        if (i > 20 && prog > 1000.0) break;
-    }
-    _MASAAU_Running = false;
 }
 void MapCoro() {
     s_currMap = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
