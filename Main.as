@@ -1,10 +1,22 @@
-const string   CACHE_LOGINS_FILE             = IO::FromStorageFolder("player_names.jsons");
-const string   configUrl                     = "https://openplanet.dev/plugin/ghosts-pp/config/version-compat";
-const uint16   GhostInstIdsOffset            = GetOffset("NGameGhostClips_SMgr", "Ghosts") + 0x10;
-const string[] KnownSafeVersions             = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
-const uint16   O_APP_GAMECAM                 = GetOffset("CGameCtnApp", "GameScene") + 0x10;
-const uint16   O_CSMARENARULES_MAXGHOSTALPHA = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
-const uint16   O_GAMECTNAPP_BACKTOMENUCALLED = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
+const string   CACHE_LOGINS_FILE                  = IO::FromStorageFolder("player_names.jsons");
+const string   configUrl                          = "https://openplanet.dev/plugin/ghosts-pp/config/version-compat";
+const uint16   GhostInstIdsOffset                 = GetOffset("NGameGhostClips_SMgr", "Ghosts") + 0x10;
+const string[] KnownSafeVersions                  = { "2024-07-02_14_35", "2024-08-08_14_58", "2024-08-30_17_09", "2024-09-17_11_17", "2024-10-04_11_08", "2024-12-04_12_20", "2024-12-12_15_15", "2025-07-04_14_15", "2025-12-17_20_05", "2025-12-19_19_41", "2026-02-02_17_51", "2026-07-22_18_27", "2026-12-01_21_31" };
+const uint16   O_APP_GAMECAM                      = GetOffset("CGameCtnApp", "GameScene") + 0x10;
+const uint16   O_CSMARENARULES_MAXGHOSTALPHA      = GetOffset("CSmArenaRules", "RulesStateEndTime") + 0x8;
+const uint16   O_GAMECTNAPP_BACKTOMENUCALLED      = GetOffset("CGameCtnApp", "Editor") - (0x7D8 - 0x7B4);
+const uint16   O_GCP_CONSTS_OFF                   = GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks") - 0x58;
+const uint16   O_GHOSTCLIPPLAYER_CURR_TIME        = 0x1A4 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_DO_MOTION_INTERP = 0x30C + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_TOTAL_TIME       = 0x320 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_TIME_SPEED_3     = 0x324 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE = 0x330 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_FRAME_DELTA      = 0x2F8 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_TIME_SPEED_1     = 0x1A8 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_TIME_SPEED_2     = 0x300 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_START_TIME       = 0x308 + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_IS_PLAYING       = 0x30C + O_GCP_CONSTS_OFF;
+const uint16   O_GHOSTCLIPPLAYER_CURR_TIME3       = 0x328 + O_GCP_CONSTS_OFF;
 [Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                                                                                                      bool               S_ScrubberWhenUIOff               = true;
 [Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                                                                                                                 bool               S_ScrubberWhenOverlayOff          = true;
 [Setting category="Scrubber Size / Pos" name="Center Scrubber (X axis; \\$f80Overrides X Position\\$z)"]                                                                                              bool               S_ScrubberCenterX                 = true;
@@ -143,24 +155,6 @@ ToggleHook               toggleHook;
 UnapplyHookFn@[]         unapplyHookFns;
 dictionary               warnTracker;
 float                    ySize;
-int16 get_O_GCP_CONSTS_OFF() {
-    if (_o_gcp_consts_off == 0) {
-        _o_gcp_consts_off = int16(GetOffset("CGameCtnMediaClipPlayer", "EdMediaTracks")) - 0x58;
-        if (TmGameVersion.Length == 0) TmGameVersion = GetApp().SystemPlatform.ExeVersion;
-    }
-    return _o_gcp_consts_off;
-}
-uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME()        { return 0x1A4 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_DO_MOTION_INTERP() { return 0x30C + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_TOTAL_TIME()       { return 0x320 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_3()     { return 0x324 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE() { return 0x330 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_FRAME_DELTA()      { return 0x2F8 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_1()     { return 0x1A8 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_TIME_SPEED_2()     { return 0x300 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_START_TIME()       { return 0x308 + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_IS_PLAYING()       { return 0x30C + O_GCP_CONSTS_OFF; }
-uint16 get_O_GHOSTCLIPPLAYER_CURR_TIME3()       { return 0x328 + O_GCP_CONSTS_OFF; }
 funcdef bool UnapplyHookFn();
 enum Font {
     Std = 0,
@@ -833,6 +827,7 @@ class ToggleHook : MLHook::HookMLEventsByType {
     }
 }
 void Main() {
+    TmGameVersion = GetApp().SystemPlatform.ExeVersion;
     if (!Meta::GetPluginFromID("MLHook").Enabled) NotifyError("MLHook is disabled. Please enable it (toggle it on). Ghosts++ will not work otherwise.");
     if (!GameVersionSafe) {
         TmGameVersion = GetApp().SystemPlatform.ExeVersion;
