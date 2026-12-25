@@ -5,7 +5,7 @@ category = "MLHook"
 version = "1.0.1"
 
 [script]
-dependencies = [ "MLHook", "NadeoServices", "VehicleState", "Camera" ]
+dependencies = [ "MLHook", "NadeoServices", "VehicleState" ]
 optional_dependencies = [ "ChampionMedals" ]
 module = "Ghosts_PP"
 exports = [ "Export.as" ]

@@ -10,10 +10,7 @@ const uint16 O_GHOSTCLIPPLAYER_TOTAL_TIME       = 0x320 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_3     = 0x324 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE = 0x330 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_FRAME_DELTA      = 0x2F8 + O_GCP_CONSTS_OFF;
-const uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_1     = 0x1A8 + O_GCP_CONSTS_OFF;
-const uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_2     = 0x300 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_START_TIME       = 0x308 + O_GCP_CONSTS_OFF;
-const uint16 O_GHOSTCLIPPLAYER_IS_PLAYING       = 0x30C + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_CURR_TIME3       = 0x328 + O_GCP_CONSTS_OFF;
 [Setting category="Scrubber Size / Pos" name="Show when UI off"]                                                                                                                                      bool               S_ScrubberWhenUIOff               = true;
 [Setting category="Scrubber Size / Pos" name="Show when Overlay off"]                                                                                                                                 bool               S_ScrubberWhenOverlayOff          = true;
@@ -110,9 +107,6 @@ uint                     lastSpectatedGhostRaceTime             = 0;
 uint                     lastTaCheck                            = 0;
 bool                     lastTaCheckResult                      = false;
 AnimMgr@                 lbAnimMgr;
-dictionary               LoginNames;
-dictionary               Logins;
-Json::Value@[]           LoginsArr;
 double                   maxTime                                = 0.;
 MemPatcher               MP_Set338Pattern1                      = MemPatcher("03 00 00 F3 0F 11 91 ?? 03 00 00 76", { 3 }, { "90 90 90 90 90 90 90 90" });
 MemPatcher               MP_Set338Pattern2                      = MemPatcher("CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3", { 4 }, { "90 90 90 90 90 90 90 90" });
@@ -128,8 +122,6 @@ uint64                   setVolumePtr;
 bool                     showAdvanced                           = false;
 vec2                     size;
 vec2                     spacing;
-SpectateHook             spectateHook;
-ToggleHook               toggleHook;
 UnapplyHookFn@[]         unapplyHookFns;
 dictionary               warnTracker;
 float                    ySize;
@@ -267,65 +259,10 @@ class FunctionHookHelperAsync : FunctionHookHelper {
     }
 }
 class GhostFinder {
-    Json::Value@[] apiRespForTimes;
-    bool           gotTopRecords = false;
-    bool           initStarted   = false;
-    nat2[]         knownTimes;
-    string         uid;
+    string uid;
     GhostFinder() {
         trace('GhostFinder init');
         uid = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
-    }
-    void AddJsonTime(ref@ jsonObj) {
-        auto j = cast<Json::Value>(jsonObj);
-        uint rank = j['position'];
-        uint time = j['score'];
-        j['time'] = time;
-        string accountId = j['accountId'];
-        string login = NadeoServices::AccountIdToLogin(accountId);
-        string name = NadeoServices::GetDisplayNameAsync(accountId);
-        j['login'] = login;
-        j['name'] = name;
-        AddLogin(accountId, login, name);
-        bool inserted = false;
-        if (knownTimes.Length > 0 && rank < knownTimes[knownTimes.Length-1].x) {
-            for (uint i = 0; i < knownTimes.Length; i++) {
-                if (rank > knownTimes[i].x) continue;
-                knownTimes.InsertAt(i, nat2(rank, time));
-                apiRespForTimes.InsertAt(i, j);
-                inserted = true;
-                break;
-            }
-        }
-        if (!inserted) {
-            knownTimes.InsertLast(nat2(rank, time));
-            apiRespForTimes.InsertLast(j);
-        }
-    }
-    void Init() {
-        if (initStarted) return;
-        initStarted = true;
-        log_trace('GhostFinder.Init');
-        while (!S_ShowWindow) yield();
-        if (uid != s_currMap) return;
-        log_trace('GhostFinder.Init running');
-        log_trace('done load nb players');
-        auto path = "/api/token/leaderboard/group/Personal_Best/map/" + uid + "/top?onlyWorld=true&length=100";
-        AssertGoodPath(path);
-        auto route = NadeoServices::BaseURLLive() + path;
-        NadeoServices::AddAudience("NadeoLiveServices");
-        while (!NadeoServices::IsAuthenticated("NadeoLiveServices")) yield();
-        log_trace("[FetchLiveEndpoint] Requesting: " + route);
-        auto req = NadeoServices::Get("NadeoLiveServices", route);
-        req.Start();
-        while (!req.Finished()) yield();
-        auto arr = req.Json()['tops'][0]['top'];
-        awaitable@[] coros;
-        for (uint i = 0; i < arr.Length; i++) coros.InsertLast(startnew(CoroutineFuncUserdata(AddJsonTime), arr[i]));
-        await(coros);
-        gotTopRecords = true;
-        log_trace('done load top records');
-        log_trace('GhostFinder.Init complete');
     }
 }
 class HookHelper {
@@ -747,63 +684,6 @@ class ScrubberMgr {
         }
     }
 }
-class SpectateHook : MLHook::HookMLEventsByType {
-    SpectateHook() {
-        super("TMGame_Record_Spectate");
-    }
-    void OnEvent(MLHook::PendingEvent@ event) override {
-        print("TMGame_Record_Spectate: " + event.data[0]);
-        startnew(CoroutineFuncUserdata(this.AfterSpectate), event);
-    }
-    void AfterSpectate(ref@ r) {
-        if (g_SaveGhostTab is null) warn("AfterSpectate got null g_SaveGhostTab?!");
-        else g_SaveGhostTab.StartWatchGhostsLoopLoop();
-    }
-}
-class ToggleHook : MLHook::HookMLEventsByType {
-    dictionary debounceToggles;
-    ToggleHook() {
-        super("TMGame_Record_ToggleGhost");
-        Meta::StartWithRunContext(Meta::RunContext::BeforeScripts, CoroutineFunc(this.ClearDebounce));
-    }
-    void ClearDebounce() {
-        while (true) {
-            yield();
-            debounceToggles.DeleteAll();
-        }
-    }
-    void OnEvent(MLHook::PendingEvent@ event) override {
-        log_debug('got event: ' + event.type);
-        if (!event.type.EndsWith("PB")) startnew(CoroutineFuncUserdataString(OnToggleGhost), event.data[0]);
-    }
-    void OnToggleGhost(const string&in wsid) {
-        if (debounceToggles.Exists(wsid)) return;
-        debounceToggles[wsid] = true;
-        auto mgr = Get(GetApp());
-        if (mgr is null) return;
-        if (!ghostWsidsLoaded.Exists(wsid)) {
-            yield();
-            startnew(Update_ML_SyncAll);
-            return;
-        }
-        log_debug("DEBUG on toggle ghost: " + wsid);
-        int bestTime = -1;
-        int[] bestIds;
-        string login = NadeoServices::AccountIdToLogin(wsid);
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-            if (mgr.Ghosts[i].GhostModel.GhostLogin != login) continue;
-            if (bestTime < 0 || int(mgr.Ghosts[i].GhostModel.RaceTime) < bestTime) {
-                bestIds.RemoveRange(0, bestIds.Length);
-                bestIds.InsertLast(GetInstanceIdAtIx(mgr, i));
-            } else if (int(mgr.Ghosts[i].GhostModel.RaceTime) == bestTime) bestIds.InsertLast(GetInstanceIdAtIx(mgr, i));
-        }
-        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        for (int i = bestIds.Length - 1; i >= 0; i--) ps.GhostMgr.Ghost_Remove(bestIds[i]);
-        Update_ML_SetGhostUnloaded(wsid);
-        yield();
-        startnew(Update_ML_SyncAll);
-    }
-}
 void Main() {
     Meta::StartWithRunContext(Meta::RunContext::BeforeScripts, Loop_BeforeScripts);
     startnew(MapCoro);
@@ -922,7 +802,6 @@ void _CheckForNameToAddSoon(ref@ r) {
     for (uint i = 0; i < mgr.Ghosts.Length; i++) {
         auto g = mgr.Ghosts[i].GhostModel;
         if (string(g.GhostNickname) == name && g.RaceTime == time) {
-            AddLogin(NadeoServices::LoginToAccountId(g.GhostLogin), g.GhostLogin, name);
             break;
         }
     }
@@ -943,27 +822,6 @@ void _SetActiveClip(CGameCtnMediaClip@ clip) {
     _lastActiveClipWasGPS = CanFindGPSInClip(_activeClip, true);
     _activeClipDuration = 0.0f;
     if (_activeClip !is null) for (uint i = 0; i < _activeClip.Tracks.Length; i++) if (_activeClip.Tracks[i] !is null && _activeClip.Tracks[i].Blocks.Length > 0) _activeClipDuration = Math::Max(_activeClip.Tracks[i].Blocks[_activeClip.Tracks[i].Blocks.Length - 1].End, _activeClipDuration);
-}
-void AddLogin(const string&in wsid, const string&in login, string _name) {
-    Json::Value@ j;
-    if (_name.Contains(" #")) _name = _name.Split(" ")[0];
-    if (LoginNames.Exists(login + _name)) return;
-    if (Logins.Exists(login)) {
-        @j = LoginsArr[int(Logins[login])];
-        j['names'][_name] = 1;
-    } else {
-        @j = Json::Object();
-        j['names'] = Json::Object();
-        j['names'][_name] = 1;
-        j['wsid'] = wsid;
-        j['key'] = login;
-        Logins[login] = LoginsArr.Length;
-        LoginsArr.InsertLast(j);
-    }
-    LoginNames[login + _name] = true;
-    IO::File f(CACHE_LOGINS_FILE, IO::FileMode::Append);
-    f.WriteLine(Json::Write(j));
-    f.Close();
 }
 void AddSimpleTooltip(const string&in msg) {
     if (!UI::IsItemHovered()) return;
@@ -992,9 +850,6 @@ bool Apply() {
     setVolumeOrigBytes = Dev::Patch(setVolumePtr, "90 90 90 90");
     EngineSounds_applied = true;
     return EngineSounds_applied;
-}
-void AssertGoodPath(string&in path) {
-    if (path.Length <= 0 || !path.StartsWith("/")) throw("API Paths should start with '/'!");
 }
 void BeforeRender() {
     UI::PushFont(S_FontSize == Font::Bold ? g_fontBold : S_FontSize == Font::Large ? g_fontLarge : S_FontSize == Font::Larger ? g_fontLarger : S_FontSize == Font::Mono ? g_fontMono : g_fontStd);
@@ -1177,14 +1032,11 @@ void DrawScrubber() {
             auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
             uint pgNow = pcsapi is null ? 0 : pcsapi.GameTime;
             double t = pgNow - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
-            float scrubberWidth = UI::GetContentRegionAvail().x;
-            float setWidth = scrubberWidth / UI::GetScale();
-            UI::SetNextItemWidth(setWidth);
+            UI::SetNextItemWidth(UI::GetContentRegionAvail().x / UI::GetScale());
             int64 maxTime = int64(_activeClipDuration * 1000.0);
             string labelTime = Time::Format(int64(Math::Abs(t)));
             if (t < 0) labelTime = "-" + labelTime;
-            auto fmtString = labelTime + " / " + Time::Format(maxTime);
-            auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), fmtString, UI::SliderFlags::NoInput);
+            auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), labelTime + " / " + Time::Format(maxTime), UI::SliderFlags::NoInput);
             if (UI::IsItemClicked() || setProg != t) {
                 Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pgNow - ((uint(setProg) > pgNow) ? pgNow : uint(setProg)));
                 _hasClipTimeToSet = true;
@@ -1277,13 +1129,7 @@ void DrawScrubber() {
             }
         }
         if (startedScrub) scrubberMgr.StartScrubWatcher();
-        if (expand) {
-            if (S_ShowWindow && !UI::IsOverlayShown()) UI::ShowOverlay();
-            else {
-                S_ShowWindow = !S_ShowWindow;
-                if (S_ShowWindow && !UI::IsOverlayShown()) UI::ShowOverlay();
-            }
-        }
+        if (expand && !UI::IsOverlayShown()) UI::ShowOverlay();
         if (clickTogglePause && !scrubberMgr.isScrubbing) scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
         else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) scrubberMgr.pauseAt = t;
         else if (((t * setProg == 0. && t != setProg) || (t > 0.)) && Math::Abs(t - setProg) > 0.01f) {
