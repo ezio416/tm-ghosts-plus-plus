@@ -40,8 +40,8 @@ bool                     g_Initialized                          = false;
 uint16                   GhostClipsMgrOffset                    = 0;
 dictionary               ghostWsidsLoaded;
 dictionary               ghostWsidsLoading;
-FunctionHookHelperAsync@ Hook_CameraUpdatePos                   = FunctionHookHelperAsync("E8 ?? ?? ?? ?? 8B F0 85 C0 74 ?? 8B 43 08", 0x0, 0, "_OnCameraUpdatePos", Dev::PushRegisters::Basic, true);
-FunctionHookHelper@      Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 8, 0, "After_UpdateMTClipCurrTime", Dev::PushRegisters::SSE, true);
+FunctionHookHelperAsync@ Hook_CameraUpdatePos                   = FunctionHookHelperAsync("E8 ?? ?? ?? ?? 8B F0 85 C0 74 ?? 8B 43 08", 0x0, 0x0, "_OnCameraUpdatePos");
+FunctionHookHelper@      Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 0x8, 0x0, "After_UpdateMTClipCurrTime");
 bool                     isScrubbing                            = false;
 bool                     isScrubbingShouldUnpause               = false;
 MemPatcher               kinematicsControlPatch                 = MemPatcher("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
@@ -111,11 +111,8 @@ enum ScrubberSpecCamera {
     BW   = 0x15
 }
 class FunctionHookHelper : HookHelper {
-    uint64 cavePtr;
-    uint64 functionPtr;
-    int32  origCallRelOffset;
-    FunctionHookHelper(const string&in pattern, uint offset, uint padding, const string&in functionName, Dev::PushRegisters pushRegs = Dev::PushRegisters::SSE, bool findPtrEarly = false) {
-        super(pattern, offset, padding, functionName, pushRegs, findPtrEarly);
+    FunctionHookHelper(const string&in pattern, uint offset, uint padding, const string&in functionName) {
+        super(pattern, offset, padding, functionName);
     }
     bool Apply() override {
         if (hookInfo !is null) return true;
@@ -147,8 +144,8 @@ class FunctionHookHelperAsync : FunctionHookHelper {
     bool keepLooping    = true;
     bool setAppliedFlag = false;
     bool setAppliedVal  = false;
-    FunctionHookHelperAsync(const string&in pattern, uint offset, uint padding, const string&in functionName, Dev::PushRegisters pushRegs = Dev::PushRegisters::SSE, bool findPtrEarly = false) {
-        super(pattern, offset, padding, functionName, pushRegs, findPtrEarly);
+    FunctionHookHelperAsync(const string&in pattern, uint offset, uint padding, const string&in functionName) {
+        super(pattern, offset, padding, functionName);
         startnew(CoroutineFunc(_InnerLoop));
     }
     void _InnerLoop() {
@@ -170,21 +167,22 @@ class FunctionHookHelperAsync : FunctionHookHelper {
     }
 }
 class HookHelper {
+    uint64             cavePtr;
     string             functionName;
+    uint64             functionPtr;
     Dev::HookInfo@     hookInfo;
     int                offset;
+    int32              origCallRelOffset;
     uint               padding;
     string             pattern;
     uint64             patternPtr;
-    Dev::PushRegisters pushReg;
-    HookHelper(const string&in pattern, int offset, uint padding, const string&in functionName, Dev::PushRegisters pushRegs = Dev::PushRegisters::SSE, bool findPtrEarly = false) {
+    HookHelper(const string&in pattern, int offset, uint padding, const string&in functionName) {
         this.pattern = pattern;
         this.offset = offset;
         this.padding = padding;
         this.functionName = functionName;
-        this.pushReg = pushRegs;
         startnew(CoroutineFunc(_RegisterUnhookCall));
-        if (findPtrEarly) patternPtr = Dev::FindPattern(pattern);
+        patternPtr = Dev::FindPattern(pattern);
     }
     ~HookHelper() {
         Unapply();
@@ -199,7 +197,7 @@ class HookHelper {
             warn_every_60_s("Failed to apply hook for " + functionName + " (pattern ptr == 0)");
             return false;
         }
-        @hookInfo = Dev::Hook(uint64(int64(patternPtr) + offset), padding, functionName, pushReg);
+        @hookInfo = Dev::Hook(uint64(int64(patternPtr) + offset), padding, functionName);
         if (hookInfo is null) {
             warn_every_60_s("Failed to apply hook for " + functionName + " (hookInfo == null)");
             return false;
@@ -364,10 +362,9 @@ void Render() {
         bool clickTogglePause = UI::Button((mode == ScrubberMode::Paused ? Icons::Play : Icons::Pause) + "##scrubber-toggle");
         if (lastLoadedGhostRaceTime == 0 && mgr.Ghosts.Length > 0) lastLoadedGhostRaceTime = mgr.Ghosts[0].GhostModel.RaceTime;
         maxTime = Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
-        string labelTime = Time::Format(int64(Math::Max(t, setProg)) + int64(lastSetGhostOffset));
         auto progBefore = setProg;
         UI::SameLine();
-        setProg = UI::SliderFloat("##ghost-scrub", setProg, Math::Max(Math::Min(0.0, float(int(ps.Now)) - float(playerStartTime) - 10.0), -1600.0), Math::Max(maxTime, t), labelTime + " / " + Time::Format(int64(maxTime + lastSetGhostOffset)) + ((Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1) ? " (Ghosts Off)" : ""), UI::SliderFlags::NoInput);
+        setProg = UI::SliderFloat("##ghost-scrub", setProg, Math::Max(Math::Min(0.0, float(int(ps.Now)) - float(playerStartTime) - 10.0), -1600.0), Math::Max(maxTime, t), Time::Format(int64(Math::Max(t, setProg)) + int64(lastSetGhostOffset)) + " / " + Time::Format(int64(maxTime + lastSetGhostOffset)) + ((Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1) ? " (Ghosts Off)" : ""), UI::SliderFlags::NoInput);
         bool startedScrub = UI::IsItemClicked();
         clickTogglePause = (UI::IsItemHovered() && !isScrubbing && UI::IsMouseClicked(UI::MouseButton::Right)) || clickTogglePause;
         if (progBefore != setProg && isScrubbing && UI::IsKeyDown(UI::Key::LeftShift)) setProg = (setProg - progBefore) * 0.1 + progBefore;
@@ -395,7 +392,25 @@ void Render() {
             SetProgress(setProg, isScrubbing);
             t = setProg;
         }
-        if (changeCurrSpeed || currSpeedBw) CyclePlaybackSpeed(currSpeedBw);
+        if (changeCurrSpeed || currSpeedBw) {
+            _pbSpeed = PlaybackSpeeds((int(_pbSpeed) + int(PlaybackSpeeds::LAST) + (currSpeedBw ? -1 : 1)) % int(PlaybackSpeeds::LAST));
+            switch (_pbSpeed) {
+                case PlaybackSpeeds::x2: SetPlaybackSpeed(2.0, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::x4: SetPlaybackSpeed(4.0, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::x0_01: SetPlaybackSpeed(0.01, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::x0_1: SetPlaybackSpeed(0.1, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::x0_3: SetPlaybackSpeed(0.3, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::x0_5: SetPlaybackSpeed(0.5, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::x0_7: SetPlaybackSpeed(0.7, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::x1: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::nx2: SetPlaybackSpeed(-2.0, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::nx0_01: SetPlaybackSpeed(-0.01, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::nx0_1: SetPlaybackSpeed(-0.1, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::nx0_5: SetPlaybackSpeed(-0.5, mode != ScrubberMode::Paused); break;
+                case PlaybackSpeeds::nx1: SetPlaybackSpeed(-1.0, mode != ScrubberMode::Paused); break;
+                default: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused);
+            }
+        }
     }
     UI::End();
 }
@@ -473,25 +488,6 @@ bool CanFindGPSInEntityBlock(CGameCtnMediaBlockEntity@ block) {
 bool CanFindInGameMTForGPS(CGameCtnMediaClipGroup@ clipGroup) {
     if (clipGroup !is null) for (uint i = 0; i < clipGroup.Clips.Length; i++) if (clipGroup.Clips[i] !is null && CanFindGPSInClip(clipGroup.Clips[i])) return true;
     return false;
-}
-void CyclePlaybackSpeed(bool backwards = false) {
-    _pbSpeed = PlaybackSpeeds((int(_pbSpeed) + int(PlaybackSpeeds::LAST) + (backwards ? -1 : 1)) % int(PlaybackSpeeds::LAST));
-    switch (_pbSpeed) {
-        case PlaybackSpeeds::x2: SetPlaybackSpeed(2.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x4: SetPlaybackSpeed(4.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_01: SetPlaybackSpeed(0.01, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_1: SetPlaybackSpeed(0.1, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_3: SetPlaybackSpeed(0.3, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_5: SetPlaybackSpeed(0.5, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x0_7: SetPlaybackSpeed(0.7, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::x1: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx2: SetPlaybackSpeed(-2.0, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx0_01: SetPlaybackSpeed(-0.01, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx0_1: SetPlaybackSpeed(-0.1, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx0_5: SetPlaybackSpeed(-0.5, mode != ScrubberMode::Paused); break;
-        case PlaybackSpeeds::nx1: SetPlaybackSpeed(-1.0, mode != ScrubberMode::Paused); break;
-        default: SetPlaybackSpeed(1.0, mode != ScrubberMode::Paused);
-    }
 }
 void DoPause() {
     log_debug("DoPause");
