@@ -876,20 +876,6 @@ uint16 GetOffset(const string&in className, const string&in memberName) {
 CGameCtnMediaClipPlayer@ GetPBClipPlayer(NGameGhostClips_SMgr@ mgr) {
     return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, 0x50));
 }
-CPlugSound@ GetSound_SpecialBoostLoop() {
-    auto boostSoundFid = Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/SpecialBoost_Loop.Sound.Gbx");
-    if (boostSoundFid is null) throw("GetSound_SpecialBoostLoop: boostSoundFid is null");
-    auto boostSound = cast<CPlugSound>(Fids::Preload(boostSoundFid));
-    if (boostSound is null) throw("GetSound_SpecialBoostLoop: boostSound is null");
-    return boostSound;
-}
-CPlugSoundSurface@ GetSoundSurf_CommonCarWheels() {
-    auto wheelSurfFid = Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/WheelSurface.SoundSurface.Gbx");
-    if (wheelSurfFid is null) throw("GetSoundSurf_CommonCarWheels: wheelSurfFid is null");
-    auto wheelSurf = cast<CPlugSoundSurface>(Fids::Preload(wheelSurfFid));
-    if (wheelSurf is null) throw("GetSoundSurf_CommonCarWheels: wheelSurf is null");
-    return wheelSurf;
-}
 bool GPSScrubbing_Active() {
     if (GetApp().RootMap is null) {
         _lastMapMwIdVal = 0;
@@ -1009,12 +995,12 @@ void SetEngineSoundVolumeDB(double volumeDb) {
     auto audio = GetApp().AudioPort;
     CAudioSourceEngine@ engineSource;
     for (uint i = 0; i < audio.Sources.Length; i++) if ((@engineSource = cast<CAudioSourceEngine>(audio.Sources[i])) !is null) engineSource.VolumedB = volumeDbF;
-    auto wheelSurf = GetSoundSurf_CommonCarWheels();
+    auto wheelSurf = cast<CPlugSoundSurface>(Fids::Preload(Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/WheelSurface.SoundSurface.Gbx")));
     if (wheelSurf !is null) {
         if (defaultWheelSurfVolume < -999.0) defaultWheelSurfVolume = wheelSurf.VolumedB;
         wheelSurf.VolumedB = volumeDb + defaultWheelSurfVolume;
     }
-    auto boostSound = GetSound_SpecialBoostLoop();
+    auto boostSound = cast<CPlugSound>(Fids::Preload(Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/SpecialBoost_Loop.Sound.Gbx")));
     if (boostSound !is null) {
         if (defaultSpecialBoostVolume < -999.0) defaultSpecialBoostVolume = boostSound.VolumedB;
         boostSound.VolumedB = volumeDb + defaultSpecialBoostVolume;
