@@ -77,11 +77,8 @@ uint                     allowSetStartTimeNow_BeforeEq          = 0;
 float                    defaultSpecialBoostVolume              = -999.9;
 float                    defaultWheelSurfVolume                 = -999.9;
 bool                     EngineSounds_applied;
-dictionary               Favorites;
-Json::Value@[]           FavoritesArr;
 vec2                     fp;
 bool                     g_BlockAllGhostsSetTimeNow             = true;
-bool                     g_BlockNextClearForcedTarget;
 bool                     g_BlockNextGhostsSetTimeAny;
 bool                     g_BlockNextSpawnPlayer;
 float                    g_DT                                   = 20;
@@ -99,16 +96,11 @@ SaveGhostsTab            g_SaveGhostTab;
 bool                     g_ShowUnlockTimerPrompt                = false;
 bool                     GameVersionSafe                        = false;
 uint16                   GhostClipsMgrOffset                    = 0;
-dictionary               Ghosts;
-Json::Value@[]           GhostsArr;
 dictionary               ghostWsidsLoaded;
 dictionary               ghostWsidsLoading;
-bool                     hasDoneInit                            = false;
 FunctionHookHelperAsync@ Hook_CameraUpdatePos                   = FunctionHookHelperAsync("E8 ?? ?? ?? ?? 8B F0 85 C0 74 ?? 8B 43 08", 0x0, 0, "_OnCameraUpdatePos", Dev::PushRegisters::Basic, true);
 FunctionHookHelper@      Hook_UpdateMediatrackerClipCurrentTime = FunctionHookHelper("F3 0F ?? ?? F3 0F ?? ?? E8 ?? ?? ?? ?? 0F 2F", 8, 0, "After_UpdateMTClipCurrTime", Dev::PushRegisters::SSE, true);
 float                    inputs_padding                         = -1;
-bool                     isLoading                              = false;
-bool                     isLoadingGhosts                        = false;
 MemPatcher               kinematicsControlPatch                 = MemPatcher("89 91 04 0D 00 00 8B 05 ?? ?? ?? ?? 48 89 7C 24 28 4C 89 7C 24 20 85 C0 74 2D 8B FD 8B F0", { 0 }, { "90 90 90 90 90 90" });
 bool                     KnownSafe                              = false;
 uint                     lastBlockedSetStartTimeNow             = 1;
@@ -138,12 +130,9 @@ AnimMgr@                 lbAnimMgr;
 dictionary               LoginNames;
 dictionary               Logins;
 Json::Value@[]           LoginsArr;
-dictionary               Maps;
-Json::Value@[]           MapsArr;
 double                   maxTime                                = 0.;
 MemPatcher               MP_Set338Pattern1                      = MemPatcher("03 00 00 F3 0F 11 91 ?? 03 00 00 76", { 3 }, { "90 90 90 90 90 90 90 90" });
 MemPatcher               MP_Set338Pattern2                      = MemPatcher("CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3", { 4 }, { "90 90 90 90 90 90 90 90" });
-bool                     permissionsOkay                        = false;
 vec2                     pos;
 bool                     requestEnded                           = true;
 bool                     requestStarted                         = true;
@@ -886,13 +875,6 @@ class ToggleHook : MLHook::HookMLEventsByType {
 }
 void Main() {
     if (!Meta::GetPluginFromID("MLHook").Enabled) NotifyError("MLHook is disabled. Please enable it (toggle it on). Ghosts++ will not work otherwise.");
-    trace('ghosts++ checking permissions');
-    permissionsOkay = Permissions::ViewRecords() && Permissions::PlayRecords();
-    if (!permissionsOkay) {
-        NotifyWarning("Your edition of the game does not support playing against record ghosts.\n\nThis plugin won't work, sorry :(.");
-        while (true) sleep(10000);
-    }
-    trace('checked permissions');
     if (!GameVersionSafe) {
         TmGameVersion = GetApp().SystemPlatform.ExeVersion;
         if (!(KnownSafe = GameVersionSafe = KnownSafeVersions.Find(TmGameVersion) > -1)) {
@@ -949,7 +931,7 @@ void OnSettingsChanged() {
     OnUpdatedGpsScrubbingSetting();
 }
 void Render() {
-    if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
+    if (!GameVersionSafe || !g_Initialized || !S_EnableInEditor && GetApp().Editor !is null) return;
     if (S_DrawLetterboxBars) {
         if (lbAnimMgr is null) @lbAnimMgr = AnimMgr(false, 250.);
         if (lbAnimMgr.Update(IsSpectatingGhost())) {
