@@ -501,9 +501,8 @@ void DoUnpause() {
     auto mgr = Get(GetApp());
     if (mgr is null) return;
     float currTime = pauseAt / 1000.;
-    float totalTime = float(GetMaxGhostDuration(mgr)) / 1000.;
-    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime, totalTime);
-    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime, totalTime);
+    SetGhostClipPlayerUnpaused(GetMainClipPlayer(mgr), currTime);
+    SetGhostClipPlayerUnpaused(GetPBClipPlayer(mgr), currTime);
     unpausedFlag = true;
 }
 void ForceGhostAlphaLoop() {
@@ -794,22 +793,10 @@ void SetEngineSoundVolumeDB(double volumeDb) {
     boostSound.VolumedB = volumeDb + defaultSpecialBoostVolume;
 }
 void SetGhostClipPlayerPaused(CGameCtnMediaClipPlayer@ player, float timestamp) {
-    if (player is null) return;
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, timestamp);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, timestamp);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TOTAL_TIME, -100.0f);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP, uint(0));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE, uint(0));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3, 1.0f);
+    if (player !is null) Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, timestamp);
 }
-void SetGhostClipPlayerUnpaused(CGameCtnMediaClipPlayer@ player, float timestamp, float totalTime) {
-    if (player is null) return;
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, timestamp);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, timestamp);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TOTAL_TIME, totalTime);
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP, uint(1));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE, uint(0));
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3, uint(0));
+void SetGhostClipPlayerUnpaused(CGameCtnMediaClipPlayer@ player, float timestamp) {
+    if (player !is null) Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME3, timestamp);
 }
 void SetPlaybackSpeed(float custSpeed, bool setMode = false) {
     playbackSpeed = custSpeed;
