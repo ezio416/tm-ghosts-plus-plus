@@ -66,7 +66,6 @@ ScrubberMode             mode                                   = ScrubberMode::
 double                   pauseAt                                = 0;
 float                    playbackSpeed                          = 1.0;
 ResetHook                resetHook;
-string                   s_currMap;
 string                   setVolumeOrigBytes;
 uint64                   setVolumePtr;
 float                    subSecondOffset                        = 0.0;
@@ -420,15 +419,6 @@ void _SetActiveClip(CGameCtnMediaClip@ clip) {
     _activeClipDuration = 0.0f;
     if (_activeClip !is null) for (uint i = 0; i < _activeClip.Tracks.Length; i++) if (_activeClip.Tracks[i] !is null && _activeClip.Tracks[i].Blocks.Length > 0) _activeClipDuration = Math::Max(_activeClip.Tracks[i].Blocks[_activeClip.Tracks[i].Blocks.Length - 1].End, _activeClipDuration);
 }
-vec2 AdvanceClipPlayersByDelta(NGameGhostClips_SMgr@ mgr, float playbackSpeed = 1.0) {
-    auto mainClip = GetMainClipPlayer(mgr);
-    auto player = mainClip !is null ? mainClip : GetPBClipPlayer(mgr);
-    if (player is null) return vec2();
-    auto d = Dev::GetOffsetFloat(player, 0x2F8 + O_GCP_CONSTS_OFF) * playbackSpeed;
-    auto t = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME) + d;
-    Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
-    return vec2(t, d);
-}
 bool Apply() {
     if (EngineSounds_applied) return true;
     if (setVolumePtr == 0) setVolumePtr = Dev::FindPattern("F3 0F 11 3F F3 0F 11 83 ?? 00 00 00 F3 0F 11 73 ?? E9 ?? ?? ?? ?? 48 8B 03 48 8D 7B ?? BA 00 30 01 10");
@@ -686,7 +676,7 @@ void Loop_BeforeScripts() {
     }
 }
 void MapCoro() {
-    s_currMap = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
+    string s_currMap = GetApp().RootMap is null ? "" : GetApp().RootMap.EdChallengeId;
     string uid;
     while (true) {
         sleep(273);
@@ -701,7 +691,59 @@ void MapCoro() {
     }
 }
 void ML_PG_Callback(ref@ r) {
-    if (GetApp().CurrentPlayground !is null && GetApp().PlaygroundScript !is null) Scrubber_Update();
+    auto App = cast<CTrackMania>(GetApp());
+    auto ps = cast<CSmArenaRulesMode>(App.PlaygroundScript);
+    if (App.CurrentPlayground is null || ps is null) return;
+    if (App.ActiveMenus.Length > 0) {
+        auto currFrame = App.ActiveMenus[App.ActiveMenus.Length - 1].CurrentFrame;
+        if (currFrame !is null && currFrame.IdName == "DialogConfirmClose") ResetAll();
+    }
+    bool isSpectating = IsSpectatingGhost();
+    if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) {
+        auto gc = Dev::GetOffsetNod(GetApp(), GetOffset("CGameCtnApp", "GameScene") + 0x10);
+        if (gc !is null) Dev::SetOffset(gc, 0x1a8, uint(S_SpecCamera));
+    }
+    if (!isSpectating) {
+        lastSetForcedCamera = 1;
+        lastSpectatedGhostInstanceId.Value = uint(-1);
+    }
+    uint newStartTime = ps.Now - int(pauseAt);
+    if (isSpectating) {
+        kinematicsControlPatch.Apply();
+        uint currDur = ps.Now - newStartTime;
+        if (currDur > 0 && App.GameScene !is null) Dev::SetOffset(App.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, currDur);
+    } else kinematicsControlPatch.Unapply();
+    Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
+    if (pauseAt > 50.0 && (mode == ScrubberMode::Paused || !unpausedFlag)) {
+        MP_Set338Pattern1.Apply();
+        MP_Set338Pattern2.Apply();
+    } else {
+        MP_Set338Pattern1.Unapply();
+        MP_Set338Pattern2.Unapply();
+    }
+    if (mode == ScrubberMode::Paused || isScrubbing) Call_Ghosts_SetStartTime(ps, newStartTime);
+    else if (!unpausedFlag && !isScrubbing && (mode == ScrubberMode::CustomSpeed || playbackSpeed != 1.0)) {
+        auto mgr = Get(App);
+        vec2 td;
+        auto player = GetMainClipPlayer(mgr);
+        if (player is null) @player = GetPBClipPlayer(mgr);
+        if (player !is null) {
+            auto d = Dev::GetOffsetFloat(player, 0x2F8 + O_GCP_CONSTS_OFF) * playbackSpeed;
+            auto t = Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME) + d;
+            Dev::SetOffset(player, O_GHOSTCLIPPLAYER_CURR_TIME, t);
+            td = vec2(t, d);
+        }
+        if (td.x < 0) {
+            pauseAt = 0.0;
+            DoPause();
+            log_debug("td.x < 0: setting pause to ps.Now: " + pauseAt);
+        } else {
+            pauseAt = double(td.x) * 1000.;
+            subSecondOffset = pauseAt - Math::Floor(pauseAt);
+            log_debug("td.x >= 0: setting pause to: " + pauseAt);
+        }
+        Call_Ghosts_SetStartTime(ps, newStartTime);
+    } else if (lastGhostsStartOrSpawnTime > 0 && lastSetStartTime > 0) pauseAt = ps.Now - Math::Min(ps.Now, lastGhostsStartOrSpawnTime);
 }
 void Notify(const string&in msg) {
     UI::ShowNotification(Meta::ExecutingPlugin().Name, msg);
@@ -736,58 +778,6 @@ void ResetAll() {
     MP_Set338Pattern2.Unapply();
     kinematicsControlPatch.Unapply();
     Hook_CameraUpdatePos.Unapply();
-}
-void Scrubber_Update() {
-    auto app = cast<CTrackMania>(GetApp());
-    auto ps = cast<CSmArenaRulesMode>(app.PlaygroundScript);
-    if (ps is null) return;
-    if (app.ActiveMenus.Length > 0) {
-        auto currFrame = app.ActiveMenus[app.ActiveMenus.Length - 1].CurrentFrame;
-        if (currFrame !is null && currFrame.IdName == "DialogConfirmClose") ResetAll();
-    }
-    bool isSpectating = IsSpectatingGhost();
-    if (isSpectating && S_SpecCamera != ScrubberSpecCamera::None) {
-        if (S_SpecCamera < 0x12 || 0x15 < S_SpecCamera) throw("Invalid active cam: range is 0x12 - 0x14 inclusive");
-        auto gc = Dev::GetOffsetNod(GetApp(), GetOffset("CGameCtnApp", "GameScene") + 0x10);
-        if (gc !is null) {
-            auto ac = Dev::GetOffsetUint32(gc, 0x1a8);
-            if (0 < ac && ac < 0x2E) Dev::SetOffset(gc, 0x1a8, uint(S_SpecCamera));
-            else warn_every_60_s("Active cam value on GameCamera struct seems wrong: " + Text::Format("0x%08x", ac));
-        }
-    }
-    if (!isSpectating) {
-        lastSetForcedCamera = 1;
-        lastSpectatedGhostInstanceId.Value = uint(-1);
-    }
-    auto newStartTime = ps.Now - int(pauseAt);
-    if (isSpectating) kinematicsControlPatch.Apply();
-    else kinematicsControlPatch.Unapply();
-    if (isSpectating) {
-        auto currDur = ps.Now - newStartTime;
-        if (currDur > 0 && app.GameScene !is null) Dev::SetOffset(app.GameScene, GetOffset("ISceneVis", "ScenePhy") - 0xC, currDur);
-    }
-    Hook_CameraUpdatePos.SetAppliedSoon(isSpectating);
-    if (pauseAt > 50.0 && (mode == ScrubberMode::Paused || !unpausedFlag)) {
-        MP_Set338Pattern1.Apply();
-        MP_Set338Pattern2.Apply();
-    } else {
-        MP_Set338Pattern1.Unapply();
-        MP_Set338Pattern2.Unapply();
-    }
-    if (mode == ScrubberMode::Paused || isScrubbing) Call_Ghosts_SetStartTime(ps, newStartTime);
-    else if (!unpausedFlag && !isScrubbing && (mode == ScrubberMode::CustomSpeed || playbackSpeed != 1.0)) {
-        auto td = AdvanceClipPlayersByDelta(Get(app), playbackSpeed);
-        if (td.x < 0) {
-            pauseAt = 0.0;
-            DoPause();
-            log_debug("td.x < 0: setting pause to ps.Now: " + pauseAt);
-        } else {
-            pauseAt = double(td.x) * 1000.;
-            subSecondOffset = pauseAt - Math::Floor(pauseAt);
-            log_debug("td.x >= 0: setting pause to: " + pauseAt);
-        }
-        Call_Ghosts_SetStartTime(ps, newStartTime);
-    } else if (lastGhostsStartOrSpawnTime > 0 && lastSetStartTime > 0) pauseAt = ps.Now - Math::Min(ps.Now, lastGhostsStartOrSpawnTime);
 }
 void ScrubWatcher() {
     while (UI::IsMouseDown(UI::MouseButton::Left)) yield();
