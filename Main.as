@@ -599,8 +599,103 @@ void OnSettingsChanged() {
     Hook_UpdateMediatrackerClipCurrentTime.SetApplied(true);
 }
 void Render() {
-    if (!g_Initialized || GetApp().Editor !is null) return;
-    DrawScrubber();
+    if (!g_Initialized || GetApp().Editor !is null || !S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
+    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
+    if (cp is null || (GetApp().Network.PlaygroundClientScriptAPI !is null && GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed)) return;
+    if (GPSScrubbing_Active()) {
+        BeforeRender();
+        SetUpWindow();
+        if (UI::Begin("gpsscrub", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
+            auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
+            auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
+            uint pgNow = pcsapi is null ? 0 : pcsapi.GameTime;
+            double t = pgNow - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
+            UI::SetNextItemWidth(UI::GetContentRegionAvail().x / UI::GetScale());
+            int64 maxTime = int64(_activeClipDuration * 1000.0);
+            string labelTime = Time::Format(int64(Math::Abs(t)));
+            if (t < 0) labelTime = "-" + labelTime;
+            auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), labelTime + " / " + Time::Format(maxTime), UI::SliderFlags::NoInput);
+            if (UI::IsItemClicked() || setProg != t) {
+                Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pgNow - ((uint(setProg) > pgNow) ? pgNow : uint(setProg)));
+                _hasClipTimeToSet = true;
+                _clipTimeToSet = setProg / 1000.0;
+            }
+        }
+        UI::End();
+        UI::PopStyleColor(5);
+        UI::PopFont();
+        return;
+    }
+    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
+    if (ps is null) return;
+    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
+    bool isSpectating = IsSpectatingGhost();
+    auto player = cp.Players.Length > 0 ? cast<CSmPlayer>(cp.Players[0]) : null;
+    int playerStartTime = player !is null ? player.StartTime : 0;
+    BeforeRender();
+    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(GetApp().InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(pos, size)))) lastHover = Time::Now;
+    auto @mgr = Get(GetApp());
+    if (!((isSpectating || S_ShowScrubberBeforeStart && (int(ps.StartTime) - ps.Now > 0 || uint(playerStartTime) > ps.Now) || Time::Now - lastHover < S_HoverHideDelay) && scrubberMgr !is null && mgr !is null)) {
+        UI::PopFont();
+        return;
+    }
+    bool drawAdvOnTop = pos.y + (ySize * 2.) / UI::GetScale() > screen.y;
+    if (drawAdvOnTop) pos.y -= (ySize - (spacing.y + fp.y) / UI::GetScale());
+    SetUpWindow();
+    if (UI::Begin("scrubber", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
+        bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1;
+        double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
+        double t = (double(ps.Now) - startTime) + double(scrubberMgr.subSecondOffset);
+        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., screen.x), 0., 1.)) * ((S_FontSize == Font::Large ? 20. : S_FontSize == Font::Larger ? 26. : 16.) / 16.) * UI::GetScale();
+        auto btnWidthFull = btnWidth + spacing.x;
+        float setProg = scrubberMgr.pauseAt;
+        if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
+        if (Math::Abs(t - setProg) > 2.0) log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
+        if (drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
+        bool clickTogglePause = false;
+        UI::SameLine();
+        clickTogglePause = UI::Button((scrubberMgr.IsPaused ? Icons::Play : Icons::Pause) + "##scrubber-toggle", vec2(btnWidth, 0)) || clickTogglePause;
+        UI::SameLine();
+        auto nbBtns = 4;
+        if (lastLoadedGhostRaceTime == 0 && mgr.Ghosts.Length > 0) lastLoadedGhostRaceTime = mgr.Ghosts[0].GhostModel.RaceTime;
+        float scrubberWidth = (UI::GetCursorPos().x + UI::GetContentRegionAvail().x - btnWidthFull * nbBtns - spacing.x);
+        UI::SetNextItemWidth(scrubberWidth / UI::GetScale());
+        maxTime = Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
+        string labelTime = Time::Format(int64(Math::Max(t, setProg)) + int64(lastSetGhostOffset));
+        auto fmtString = labelTime + " / " + Time::Format(int64(maxTime + lastSetGhostOffset)) + (ghostsNotVisible ? " (Ghosts Off)" : "");
+        float minTime = Math::Min(0.0, float(int(ps.Now)) - float(playerStartTime) - 10.0);
+        minTime = Math::Max(minTime, -1600.0);
+        auto progBefore = setProg;
+        setProg = UI::SliderFloat("##ghost-scrub", setProg, minTime, Math::Max(maxTime, t), fmtString, UI::SliderFlags::NoInput);
+        bool startedScrub = UI::IsItemClicked();
+        clickTogglePause = (UI::IsItemHovered() && !scrubberMgr.isScrubbing && UI::IsMouseClicked(UI::MouseButton::Right)) || clickTogglePause;
+        if (progBefore != setProg && scrubberMgr.isScrubbing && UI::IsKeyDown(UI::Key::LeftShift)) setProg = (setProg - progBefore) * 0.1 + progBefore;
+        UI::SameLine();
+        bool changeCurrSpeed = UI::Button(Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed) + "##scrubber-next-speed", vec2(btnWidth, 0));
+        bool currSpeedBw = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
+        bool shouldSoftenEngineSounds = scrubberMgr.IsPaused || scrubberMgr.playbackSpeed <= 0.5 || scrubberMgr.isScrubbing;
+        if (shouldSoftenEngineSounds && S_SoftenEngineSounds) {
+            if (Apply() && lastSetEngineSounds + 100 < Time::Now) {
+                lastSetEngineSounds = Time::Now;
+                auto lerp_t = Math::Clamp(scrubberMgr.playbackSpeed, 0.1, 0.8) - 0.1;
+                startnew(SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
+            }
+        } else Unapply();
+        if (!drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
+        if (startedScrub) scrubberMgr.StartScrubWatcher();
+        if (clickTogglePause && !scrubberMgr.isScrubbing) scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
+        else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) scrubberMgr.pauseAt = t;
+        else if (((t * setProg == 0. && t != setProg) || (t > 0.)) && Math::Abs(t - setProg) > 0.01f) {
+            log_debug('t and setProg different: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
+            scrubberMgr.SetProgress(setProg, scrubberMgr.isScrubbing);
+            t = setProg;
+        }
+        if (changeCurrSpeed || currSpeedBw) scrubberMgr.CyclePlaybackSpeed(currSpeedBw);
+        if (Within(UI::GetMousePos(), vec4(UI::GetWindowPos(), UI::GetWindowSize()))) lastHover = Time::Now;
+    }
+    UI::End();
+    UI::PopStyleColor(5);
+    UI::PopFont();
 }
 void Update(float dt) {
     g_DT_sec = dt * 0.001;
@@ -733,105 +828,6 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool, fl
         if (newCam == 2 && GetApp().CurrentPlayground.GameTerminals[0] !is null) Dev::SetOffset(GetApp().CurrentPlayground.GameTerminals[0], GetOffset("CGameTerminal", "GUIPlayer") + 0x40, 0x0);
     }
     return setProg;
-}
-void DrawScrubber() {
-    if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
-    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
-    if (cp is null || (GetApp().Network.PlaygroundClientScriptAPI !is null && GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed)) return;
-    if (GPSScrubbing_Active()) {
-        BeforeRender();
-        SetUpWindow();
-        if (UI::Begin("gpsscrub", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
-            auto clipPlayer = GetCurrPgMediaClipPlayer(GetApp());
-            auto pcsapi = GetApp().Network.PlaygroundClientScriptAPI;
-            uint pgNow = pcsapi is null ? 0 : pcsapi.GameTime;
-            double t = pgNow - Dev::GetOffsetUint32(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME);
-            UI::SetNextItemWidth(UI::GetContentRegionAvail().x / UI::GetScale());
-            int64 maxTime = int64(_activeClipDuration * 1000.0);
-            string labelTime = Time::Format(int64(Math::Abs(t)));
-            if (t < 0) labelTime = "-" + labelTime;
-            auto setProg = UI::SliderFloat("##scrb-gps", t, 0.0, float(maxTime), labelTime + " / " + Time::Format(maxTime), UI::SliderFlags::NoInput);
-            if (UI::IsItemClicked() || setProg != t) {
-                Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_START_TIME, pgNow - ((uint(setProg) > pgNow) ? pgNow : uint(setProg)));
-                _hasClipTimeToSet = true;
-                _clipTimeToSet = setProg / 1000.0;
-            }
-        }
-        UI::End();
-        UI::PopStyleColor(5);
-        UI::PopFont();
-        return;
-    }
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    if (ps is null) return;
-    if (ps.UIManager.UIAll.UISequence == CGamePlaygroundUIConfig::EUISequence::Finish || UI::CurrentActionMap() == "MenuInputsMap") return;
-    bool isSpectating = IsSpectatingGhost();
-    auto player = cp.Players.Length > 0 ? cast<CSmPlayer>(cp.Players[0]) : null;
-    int playerStartTime = player !is null ? player.StartTime : 0;
-    BeforeRender();
-    if (S_NeverHideScrubber || scrubberMgr.isScrubbing || (int(GetApp().InputPort.MouseVisibility) == 0 && Within(UI::GetMousePos() / UI::GetScale(), vec4(pos, size)))) lastHover = Time::Now;
-    auto @mgr = Get(GetApp());
-    if (!((isSpectating || S_ShowScrubberBeforeStart && (int(ps.StartTime) - ps.Now > 0 || uint(playerStartTime) > ps.Now) || Time::Now - lastHover < S_HoverHideDelay) && scrubberMgr !is null && mgr !is null)) {
-        UI::PopFont();
-        return;
-    }
-    bool drawAdvOnTop = pos.y + (ySize * 2.) / UI::GetScale() > screen.y;
-    if (drawAdvOnTop) pos.y -= (ySize - (spacing.y + fp.y) / UI::GetScale());
-    SetUpWindow();
-    if (UI::Begin("scrubber", UI::WindowFlags::NoTitleBar | UI::WindowFlags::NoResize)) {
-        bool ghostsNotVisible = Dev::GetOffsetUint32(GetApp().CurrentProfile, 0xa8) != 1;
-        double startTime = Math::Max(playerStartTime, lastGhostsStartOrSpawnTime);
-        double t = (double(ps.Now) - startTime) + double(scrubberMgr.subSecondOffset);
-        auto btnWidth = Math::Lerp(40., 50., Math::Clamp(Math::InvLerp(1920., 3440., screen.x), 0., 1.)) * ((S_FontSize == Font::Large ? 20. : S_FontSize == Font::Larger ? 26. : 16.) / 16.) * UI::GetScale();
-        auto btnWidthFull = btnWidth + spacing.x;
-        float setProg = scrubberMgr.pauseAt;
-        if (scrubberMgr.pauseAt == 0.0) setProg = t > -2000.0 ? t : -2000.0;
-        if (Math::Abs(t - setProg) > 2.0) log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
-        if (drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
-        bool clickTogglePause = false;
-        UI::SameLine();
-        clickTogglePause = UI::Button((scrubberMgr.IsPaused ? Icons::Play : Icons::Pause) + "##scrubber-toggle", vec2(btnWidth, 0)) || clickTogglePause;
-        UI::SameLine();
-        auto nbBtns = 4;
-        if (lastLoadedGhostRaceTime == 0 && mgr.Ghosts.Length > 0) lastLoadedGhostRaceTime = mgr.Ghosts[0].GhostModel.RaceTime;
-        float scrubberWidth = (UI::GetCursorPos().x + UI::GetContentRegionAvail().x - btnWidthFull * nbBtns - spacing.x);
-        UI::SetNextItemWidth(scrubberWidth / UI::GetScale());
-        maxTime = Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
-        string labelTime = Time::Format(int64(Math::Max(t, setProg)) + int64(lastSetGhostOffset));
-        auto fmtString = labelTime + " / " + Time::Format(int64(maxTime + lastSetGhostOffset)) + (ghostsNotVisible ? " (Ghosts Off)" : "");
-        float minTime = Math::Min(0.0, float(int(ps.Now)) - float(playerStartTime) - 10.0);
-        minTime = Math::Max(minTime, -1600.0);
-        auto progBefore = setProg;
-        setProg = UI::SliderFloat("##ghost-scrub", setProg, minTime, Math::Max(maxTime, t), fmtString, UI::SliderFlags::NoInput);
-        bool startedScrub = UI::IsItemClicked();
-        clickTogglePause = (UI::IsItemHovered() && !scrubberMgr.isScrubbing && UI::IsMouseClicked(UI::MouseButton::Right)) || clickTogglePause;
-        if (progBefore != setProg && scrubberMgr.isScrubbing && UI::IsKeyDown(UI::Key::LeftShift)) setProg = (setProg - progBefore) * 0.1 + progBefore;
-        UI::SameLine();
-        bool changeCurrSpeed = UI::Button(Text::Format("%." + (Math::Abs(scrubberMgr.playbackSpeed) < 0.5 ? 2 : 1) + "fx", scrubberMgr.playbackSpeed) + "##scrubber-next-speed", vec2(btnWidth, 0));
-        bool currSpeedBw = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
-        bool shouldSoftenEngineSounds = scrubberMgr.IsPaused || scrubberMgr.playbackSpeed <= 0.5 || scrubberMgr.isScrubbing;
-        if (shouldSoftenEngineSounds && S_SoftenEngineSounds) {
-            if (Apply() && lastSetEngineSounds + 100 < Time::Now) {
-                lastSetEngineSounds = Time::Now;
-                auto lerp_t = Math::Clamp(scrubberMgr.playbackSpeed, 0.1, 0.8) - 0.1;
-                startnew(SetEngineSoundVolumeDB, Math::Lerp(S_EngineSoundsDB, 0.0, Math::Clamp(lerp_t * lerp_t, 0.0, 1.0)));
-            }
-        } else Unapply();
-        if (!drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
-        if (startedScrub) scrubberMgr.StartScrubWatcher();
-        if (clickTogglePause && !scrubberMgr.isScrubbing) scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
-        else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) scrubberMgr.pauseAt = t;
-        else if (((t * setProg == 0. && t != setProg) || (t > 0.)) && Math::Abs(t - setProg) > 0.01f) {
-            log_debug('t and setProg different: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
-            scrubberMgr.SetProgress(setProg, scrubberMgr.isScrubbing);
-            t = setProg;
-        }
-        if (changeCurrSpeed || currSpeedBw) scrubberMgr.CyclePlaybackSpeed(currSpeedBw);
-        if (Within(UI::GetMousePos(), vec4(UI::GetWindowPos(), UI::GetWindowSize()))) lastHover = Time::Now;
-    }
-    UI::End();
-    UI::PopStyleColor(5);
-    UI::PopFont();
 }
 void ForceGhostAlphaLoop() {
     auto app = GetApp();
