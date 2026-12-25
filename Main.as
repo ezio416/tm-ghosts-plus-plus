@@ -85,13 +85,8 @@ bool                     g_BlockAllGhostsSetTimeNow             = true;
 bool                     g_BlockNextClearForcedTarget;
 bool                     g_BlockNextGhostsSetTimeAny;
 bool                     g_BlockNextSpawnPlayer;
-DebugCacheTab            g_DebugCacheTab;
-DebugClipsTab            g_DebugClips;
-DebugLaunchedPbGhostTab  g_DebugLaunchedPbGhostTab;
-DebugGhostsTab           g_DebugTab;
 float                    g_DT                                   = 20;
 float                    g_DT_sec                               = 0.02;
-FavoritesTab             g_Favorites;
 UI::Font@                g_fontBold;
 UI::Font@                g_fontLarge;
 UI::Font@                g_fontLarger;
@@ -99,17 +94,10 @@ UI::Font@                g_fontMono;
 UI::Font@                g_fontStd;
 GhostFinder@             g_GhostFinder;
 bool                     g_Initialized                          = false;
-LeaderboardTab           g_LeaderboardTab;
-LoadGhostsTab            g_LoadGhostTab;
-MedalsTab                g_Medals;
 int                      g_NvgFont                              = nvg::LoadFont("DroidSans.ttf");
 int                      g_NvgFontBold                          = nvg::LoadFont("DroidSans-bold.ttf");
-PlayersTab               g_Players;
-SavedTab                 g_Saved;
 SaveGhostsTab            g_SaveGhostTab;
-ScrubberDebugTab         g_ScrubDebug;
 bool                     g_ShowUnlockTimerPrompt                = false;
-UrlTab                   g_UrlTab;
 bool                     GameVersionSafe                        = false;
 uint16                   GhostClipsMgrOffset                    = 0;
 dictionary               Ghosts;
@@ -176,7 +164,6 @@ bool                     showAdvanced                           = false;
 vec2                     size;
 vec2                     spacing;
 SpectateHook             spectateHook;
-const Tab@[]@            tabs                                   = { PBTab(), NearTime(), AroundRank(), Intervals(), @g_Favorites, @g_LoadGhostTab, @g_SaveGhostTab, @g_Saved, @g_Players, @g_Medals, @g_DebugTab, @g_DebugClips, @g_ScrubDebug, @g_UrlTab, @g_LeaderboardTab };
 ClearTask@[]             tasksToClear;
 string                   TmGameVersion;
 ToggleHook               toggleHook;
@@ -293,14 +280,6 @@ class AnimMgr {
         return animOut > 0.;
     }
 }
-class AroundRank : Tab {
-    AroundRank() {
-        super("Rank");
-    }
-    void DrawInner() override {
-        UI::Text(Name + "...");
-    }
-}
 class ClearTask {
     CMwNod@                 nod;
     bool                    released = false;
@@ -325,139 +304,6 @@ class ClearTask {
         else if (dataFileMgr !is null) dataFileMgr.TaskResult_Release(task.Id);
         else if (scoreMgr !is null) scoreMgr.TaskResult_Release(task.Id);
         else warn("ClearTask.Release called but I don't know how to handle this type: " + Reflection::TypeOf(nod).Name);
-    }
-}
-class DebugCacheTab : Tab {
-    DebugCacheTab() {
-        super("[D] Cache");
-    }
-    void DrawInner() override {
-        UI::Columns(2);
-        DrawValLabel(isLoading, "isLoading");
-        DrawValLabel(hasDoneInit, "hasDoneInit");
-        DrawValLabel(hasDoneInit && !isLoading, "IsInitialized");
-        DrawValLabel(GhostsArr.Length, "GhostsArr.Length");
-        DrawValLabel(LoginsArr.Length, "LoginsArr.Length");
-        DrawValLabel(FavoritesArr.Length, "FavoritesArr.Length");
-        DrawValLabel(MapsArr.Length, "MapsArr.Length");
-        UI::Separator();
-        DrawValLabel(lastSetStartTime, "lastSetStartTime");
-        DrawValLabel(lastSpectatedGhostInstanceId.Value, "lastSpectatedGhostInstanceId.Value");
-        DrawValLabel(lastSpectatedGhostRaceTime, "lastSpectatedGhostRaceTime");
-        UI::Columns(1);
-    }
-}
-class DebugClipsTab : Tab {
-    DebugClipsTab() {
-        super("[D] Clips");
-    }
-    void DrawClip(const string&in name, CGameCtnMediaClipPlayer@ clip, uint64 ptr, string[]@ debugVals) {
-        UI::Text(name);
-        UI::Indent();
-        CopiableLabel("ptr: " + Text::FormatPointer(ptr), Text::FormatPointer(ptr));
-        UI::Text("Debug vals: " + Text::Join(debugVals, ", "));
-        if (UI::Button("Pause " + name)) SetGhostClipPlayerPaused(clip, 3.0);
-        if (UI::Button("Unpause " + name)) SetGhostClipPlayerUnpaused(clip, 3.0, float(GetMaxGhostDuration(GetApp())) / 1000.);
-        UI::Unindent();
-    }
-    void DrawInner() override {
-        auto mgr = Get(GetApp());
-        if (mgr is null) return;
-        auto clip1 = GetMainClipPlayer(mgr);
-        auto clip2 = GetPBClipPlayer(mgr);
-        DrawClip("clip1", clip1, Dev::GetOffsetUint64(mgr, 0x30), GetGhostClipPlayerDebugValues(clip1));
-        UI::Separator();
-        DrawClip("clip2 (PB clip)", clip2, Dev::GetOffsetUint64(mgr, 0x50), GetGhostClipPlayerDebugValues(clip2));
-        if (clip2 !is null && clip2.Clip !is null) UI::Text("Tracks: " + clip2.Clip.Tracks.Length);
-        if (clip2 !is null && UI::Button("Explore PB Clip")) ExploreNod("PB Clip", clip2);
-    }
-}
-class DebugGhostsTab : Tab {
-    DebugGhostsTab() {
-        super("[D] Ghosts");
-    }
-    void DrawInner() override {
-        auto mgr = Get(GetApp());
-        if (mgr !is null) for (uint i = 0; i < mgr.Ghosts.Length; i++) DrawDebugGhost(mgr.Ghosts[i], i);
-    }
-    void DrawDebugGhost(NGameGhostClips_SClipPlayerGhost@ gc, uint i) {
-        auto zcc = gc.GhostZoneCountryCache;
-        if (UI::TreeNode(gc.GhostModel.GhostNickname + "( " + Time::Format(gc.GhostModel.RaceTime) + " )" + "##" + i, UI::TreeNodeFlags::None)) {
-            if (zcc is null) UI::Text("GhostZoneCountryCache is null");
-            else if (UI::TreeNode("GhostZoneCountryCache##" + i, UI::TreeNodeFlags::DefaultOpen)) {
-                UI::Columns(2);
-                DrawValLabel(zcc.Description, "Description");
-                DrawValLabel(zcc.IdName, "IdName");
-                DrawValLabel(tostring(zcc.IsGroup), "IsGroup");
-                DrawValLabel(zcc.Name, "Name");
-                DrawValLabel(zcc.Login, "Login");
-                DrawValLabel(zcc.Path, "Path");
-                UI::Columns(1);
-                UI::TreePop();
-            }
-            if (UI::TreeNode("CGameCtnMediaClip##" + i, UI::TreeNodeFlags::DefaultOpen)) {
-                UI::Columns(2);
-                DrawValLabel(gc.Clip.LocalPlayerClipEntIndex, "LocalPlayerClipEntIndex");
-                DrawValLabel(gc.Clip.Compat_IntroRelativeToBlock, "Compat_IntroRelativeToBlock");
-                DrawValLabel(gc.Clip.IdName, "IdName");
-                DrawValLabel(gc.Clip.Name, "Name");
-                DrawValLabel(gc.Clip.StopOnRespawn, "StopOnRespawn");
-                DrawValLabel(gc.Clip.StopWhenLeave, "StopWhenLeave");
-                DrawValLabel(gc.Clip.StopWhenRespawn, "StopWhenRespawn");
-                DrawValLabel(gc.Clip.TriggersBeforeRaceStart, "TriggersBeforeRaceStart");
-                DrawValLabel(gc.Clip.Tracks.Length, "Tracks.Length");
-                UI::Columns(1);
-                if (UI::Button("Explore Clip##" + i)) ExploreNod("Clip", gc.Clip);
-                UI::TreePop();
-            }
-            if (UI::TreeNode("Model##" + i, UI::TreeNodeFlags::DefaultOpen)) {
-                UI::Columns(2);
-                CopiableLabel("ptr", Text::FormatPointer(Dev::GetOffsetUint64(gc, GetOffset("NGameGhostClips_SClipPlayerGhost", "GhostModel"))), true);
-                DrawValLabel(gc.GhostModel.Size, "Size");
-                DrawValLabel(gc.GhostModel.Duration, "Duration");
-                DrawValLabel(gc.GhostModel.RaceTime, "RaceTime");
-                DrawValLabel(gc.GhostModel.NbRespawns, "NbRespawns");
-                DrawValLabel(gc.GhostModel.StuntsScore, "StuntsScore");
-                DrawValLabel(gc.GhostModel.ModelIdentAuthor.GetName(), "ModelIdentAuthor");
-                DrawValLabel(gc.GhostModel.ModelIdentName.GetName(), "ModelIdentName");
-                DrawValLabel(gc.GhostModel.GhostAvatarName, "GhostAvatarName");
-                DrawValLabel(gc.GhostModel.GhostCountryPath, "GhostCountryPath");
-                DrawValLabel(gc.GhostModel.GhostLogin, "GhostLogin");
-                DrawValLabel(gc.GhostModel.GhostNickname, "GhostNickname");
-                DrawValLabel(gc.GhostModel.GhostTrigram, "GhostTrigram");
-                DrawValLabel(gc.GhostModel.LightTrailColor.ToString(), "LightTrailColor");
-                DrawValLabel(tostring(gc.GhostModel.m_GhostNameLogoType), "m_GhostNameLogoType");
-                DrawValLabel(gc.GhostModel.Validate_ChallengeUid.GetName(), "Validate_ChallengeUid");
-                DrawValLabel(gc.GhostModel.Validate_CpuKind, "Validate_CpuKind");
-                DrawValLabel(gc.GhostModel.Validate_ExeChecksum, "Validate_ExeChecksum");
-                DrawValLabel(gc.GhostModel.Validate_ExeVersion, "Validate_ExeVersion");
-                DrawValLabel(gc.GhostModel.Validate_ExtraTool_Info, "Validate_ExtraTool_Info");
-                DrawValLabel(gc.GhostModel.Validate_GameMode, "Validate_GameMode");
-                DrawValLabel(gc.GhostModel.Validate_GameModeCustomData, "Validate_GameModeCustomData");
-                DrawValLabel(gc.GhostModel.Validate_OsKind, "Validate_OsKind");
-                DrawValLabel(gc.GhostModel.Validate_ScopeId, "Validate_ScopeId");
-                DrawValLabel(gc.GhostModel.Validate_ScopeType, "Validate_ScopeType");
-                DrawValLabel(gc.GhostModel.Validate_TitleId, "Validate_TitleId");
-                UI::Columns(1);
-                if (UI::Button("Explore Ghost##" + i)) ExploreNod("Ghost " + i, gc.GhostModel);
-                UI::TreePop();
-            }
-            UI::TreePop();
-        }
-    }
-}
-class DebugLaunchedPbGhostTab : Tab {
-    DebugLaunchedPbGhostTab() {
-        super("[D] PB Ghost");
-    }
-    void DrawInner() override {
-        auto mgr = Get(GetApp());
-        if (mgr is null) UI::Text(Icons::ExclamationTriangle + " GhostClipsMgr is null");
-        UI::Columns(2);
-        DrawValLabel(Ghosts_PP::GetLaunchedCpGhostIx(mgr), "PB Ghost Index");
-        DrawValLabel(Text::Format("%08x", uint(Ghosts_PP::GetLaunchedCpGhostInstanceId(mgr))), "PB Ghost InstanceId");
-        DrawValLabel(Ghosts_PP::GetLaunchedCpGhost(mgr) !is null, "PB Ghost not null");
-        UI::Columns(1);
     }
 }
 class DGameCtnGhost : RawBufferElem {
@@ -518,37 +364,6 @@ class DGameCtnGhost_PlayerInputData : RawBufferElem {
     }
     DGameCtnGhost_PlayerInputData(uint64 ptr) {
         super(ptr, 0x30);
-    }
-}
-class FavoritesTab : PlayersTab {
-    FavoritesTab() {
-        super();
-        Name = "Favs";
-        startnew(CoroutineFunc(this.InitSoon));
-    }
-    void AutoloadFavoritePlayers() {
-        if (GetApp().RootMap is null) return;
-        sleep(200);
-        if (GetApp().RootMap is null || GetApp().PlaygroundScript is null) return;
-        while (GetApp().Network.ClientManiaAppPlayground is null || GetApp().Network.ClientManiaAppPlayground.UILayers.Length < 10) yield();
-        if (GetApp().RootMap is null) return;
-        Json::Value@[] @favs = {};
-        GetFavoritesFromNameFilter("", favs);
-        uint nbToLoad = Math::Min(favs.Length, S_AutoloadFavoritedPlayersNb);
-        for (uint i = 0; i < nbToLoad; i++) OnClickFindGhost(GetLogin(favs[i]['key']));
-    }
-    void InitSoon() {
-        sleep(100);
-        while (!(hasDoneInit && !isLoading)) yield();
-        UpdatePlayerFilter();
-    }
-    void OnMapChange() override {
-        PlayersTab::OnMapChange();
-        if (S_AutoloadFavoritedPlayers) startnew(CoroutineFunc(AutoloadFavoritePlayers));
-    }
-    void UpdatePlayerFilter() override {
-        filteredPlayers = {};
-        GetFavoritesFromNameFilter(m_PlayerFilter, filteredPlayers);
     }
 }
 class FunctionHookHelper : HookHelper {
@@ -1155,136 +970,6 @@ class HttpServer {
         client.Close();
     }
 }
-class Intervals : Tab {
-    Intervals() {
-        super("Between");
-    }
-    void DrawInner() override {
-        UI::Text(Name + "...");
-    }
-}
-class LeaderboardTab : Tab {
-    string[] loading;
-    LeaderboardTab() {
-        super("Leaderboard");
-    }
-    void DrawInner() override {
-        if (g_GhostFinder is null) return;
-        if (!g_GhostFinder.initStarted) startnew(CoroutineFunc(g_GhostFinder.Init));
-        if (!g_GhostFinder.gotTopRecords) {
-            UI::Text("Loading...");
-            return;
-        }
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3));
-        if (UI::BeginTable("leaderboard", 5, TABLE_FLAGS)) {
-            UI::TableSetupColumn("Rank", UI::TableColumnFlags::WidthFixed, 40.);
-            UI::TableSetupColumn("Fav", UI::TableColumnFlags::WidthFixed, 40.);
-            UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
-            UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 80.);
-            UI::TableSetupColumn("Load", UI::TableColumnFlags::WidthFixed, 50.);
-            UI::ListClipper clip(g_GhostFinder.knownTimes.Length);
-            while (clip.Step())
-                for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
-                    UI::PushID(i);
-                    UI::TableNextColumn();
-                    UI::AlignTextToFramePadding();
-                    UI::Text(tostring(g_GhostFinder.knownTimes[i].x) + ".");
-                    UI::TableNextColumn();
-                    DrawPlayerFavButton(g_GhostFinder.apiRespForTimes[i]['login']);
-                    UI::TableNextColumn();
-                    UI::Text(string(g_GhostFinder.apiRespForTimes[i]['name']));
-                    UI::TableNextColumn();
-                    UI::Text(Time::Format(g_GhostFinder.knownTimes[i].y));
-                    UI::TableNextColumn();
-                    UI::BeginDisabled(loading.Find(g_GhostFinder.apiRespForTimes[i]['accountId']) != -1);
-                    if (UI::Button("Load##" + g_GhostFinder.knownTimes[i].x)) startnew(CoroutineFuncUserdata(this.LoadRecord), g_GhostFinder.apiRespForTimes[i]);
-                    UI::EndDisabled();
-                    UI::PopID();
-                }
-            UI::EndTable();
-        }
-        UI::PopStyleColor();
-    }
-    void LoadRecord(ref@ refJson) {
-        auto j = cast<Json::Value>(refJson);
-        auto wsid = j['accountId'];
-        bool doNotLoad = loading.Find(wsid) != -1 || IsGhostLoaded(j);
-        loading.InsertLast(wsid);
-        if (doNotLoad) {
-            Notify("Ghost already loaded: " + string(j['name']) + " / " + Time::Format(int(j['time'])));
-            sleep(1000);
-        } else SendEvent_TMGame_Record_Toggle(wsid);
-        auto ix = loading.Find(wsid);
-        if (ix >= 0) loading.RemoveAt(ix);
-    }
-    void OnMapChange() override {
-        loading = {};
-    }
-}
-class LoadGhostsTab : Tab {
-    LoadGhostsTab() {
-        super("Load Ghosts");
-    }
-    void DrawInner() override {
-        UI::BeginTabBar("ghosts++ load tabs");
-        g_Favorites.Draw();
-        g_Players.Draw();
-        g_Saved.Draw();
-        g_Medals.Draw();
-        g_LeaderboardTab.Draw();
-        g_UrlTab.Draw();
-        UI::EndTabBar();
-    }
-}
-class MedalsTab : Tab {
-    int[] medals = array<int>(5, -1);
-    MedalsTab() {
-        super("Medals");
-        startnew(CoroutineFunc(this.PopulateMedalTimes));
-    }
-    uint nbGhosts = 2;
-    void DrawInner() override {
-        UI::AlignTextToFramePadding();
-        UI::Text("Load Medal Ghosts:");
-        UI::Indent();
-        UI::BeginDisabled(isLoadingGhosts);
-        UI::SetNextItemWidth(100.);
-        nbGhosts = Math::Clamp(UI::InputInt("Number of ghosts", nbGhosts), 1, 2);
-        if (medals[4] > 0 && UI::Button(Time::Format(medals[4]) + " / Champion Medal Ghosts")) LoadGhostsNear(medals[4], nbGhosts);
-        if (UI::Button(Time::Format(medals[3]) + " / AT Medal Ghosts")) LoadGhostsNear(medals[3], nbGhosts);
-        if (UI::Button(Time::Format(medals[2]) + " / Gold Medal Ghosts")) LoadGhostsNear(medals[2], nbGhosts);
-        if (UI::Button(Time::Format(medals[1]) + " / Silver Medal Ghosts")) LoadGhostsNear(medals[1], nbGhosts);
-        if (UI::Button(Time::Format(medals[0]) + " / Bronze Medal Ghosts")) LoadGhostsNear(medals[0], nbGhosts);
-        UI::EndDisabled();
-        UI::Unindent();
-    }
-    void OnMapChange() override {
-        if (s_currMap.Length == 0) return;
-        medals[0] = medals[1] = medals[2] = medals[3] = medals[4] = -1;
-        startnew(CoroutineFunc(this.PopulateMedalTimes));
-    }
-    void PopulateMedalTimes() {
-        while (GetApp().PlaygroundScript !is null && GetApp().PlaygroundScript.Now < 5000) yield();
-        if (GetApp().PlaygroundScript is null) return;
-        auto map = GetApp().RootMap;
-        if (map is null) return;
-        medals[0] = map.TMObjective_BronzeTime;
-        medals[1] = map.TMObjective_SilverTime;
-        medals[2] = map.TMObjective_GoldTime;
-        medals[3] = map.TMObjective_AuthorTime;
-#if DEPENDENCY_CHAMPIONMEDALS
-        if (Meta::GetPluginFromID("ChampionMedals").Enabled) {
-            medals[4] = ChampionMedals::GetCMTime();
-            if (medals[4] < 1) {
-                sleep(2500);
-                medals[4] = ChampionMedals::GetCMTime();
-            }
-        }
-#else
-        medals[4] = -1;
-#endif
-    }
-}
 class MemPatcher {
     bool      applied;
     string[]@ expected;
@@ -1340,131 +1025,6 @@ class MemPatcher {
         if (!applied || ptr == 0) return;
         applied = false;
         for (uint i = 0; i < newBytes.Length; i++) Dev::Patch(ptr + offsets[i], origBytes[i]);
-    }
-}
-class NearTime : Tab {
-    NearTime() {
-        super("Time");
-    }
-    void DrawInner() override {
-        UI::Text(Name + "...");
-    }
-}
-class PBTab : Tab {
-    int pbTime = -1;
-    PBTab() {
-        super("Near PB");
-    }
-    void DrawInner() override {
-        UI::Text("Ranks Below PB");
-    }
-    void OnMapChange() override {
-        pbTime = -1;
-        auto cmap = GetApp().Network.ClientManiaAppPlayground;
-        if (GetApp().RootMap is null || cmap is null || cmap.ScoreMgr is null) return;
-        pbTime = cmap.ScoreMgr.Map_GetRecord_v2(cmap.UserMgr.Users.Length == 0 ? MwId(256) : cmap.UserMgr.Users[0].Id, GetApp().RootMap.EdChallengeId, "PersonalBest", "", "TimeAttack", "");
-    }
-}
-class PlayersTab : Tab {
-    Json::Value@[] filteredPlayers;
-    string[]       loading;
-    bool           loadingWsid = false;
-    string         m_PlayerFilter;
-    PlayersTab() {
-        super("Players");
-    }
-    void AddWSID(const string&in wsid) {
-        string login;
-        try {
-            login = NadeoServices::AccountIdToLogin(wsid);
-        } catch {
-            NotifyError("Invalid WSID: " + wsid);
-            return;
-        }
-        loadingWsid = true;
-        auto name = NadeoServices::GetDisplayNameAsync(wsid);
-        AddLogin(wsid, login, name);
-        NotifySuccess("Added player to player cache: " + name);
-        loadingWsid = false;
-        m_PlayerFilter = name;
-        startnew(CoroutineFunc(UpdatePlayerFilter));
-    }
-    void DrawInner() override {
-        bool changed;
-        UI::BeginDisabled(loadingWsid);
-        UI::SetNextItemWidth(UI::GetWindowContentRegionWidth() * .5);
-        m_PlayerFilter = UI::InputText("Filter", m_PlayerFilter, changed);
-        if (m_PlayerFilter.Length == 36 && m_PlayerFilter[8] == 0x2d && m_PlayerFilter[13] == 0x2d && m_PlayerFilter[18] == 0x2d && m_PlayerFilter[23] == 0x2d) {
-            UI::SameLine();
-            if (UI::Button(Icons::Plus + "##add-wsid")) startnew(CoroutineFuncUserdataString(this.AddWSID), m_PlayerFilter);
-        }
-        UI::EndDisabled();
-        UI::SameLine();
-        if (UI::Button("Reset##playersfilter")) {
-            m_PlayerFilter = "";
-            changed = true;
-        }
-        if (changed) startnew(CoroutineFunc(UpdatePlayerFilter));
-        UI::Separator();
-        auto players = (m_PlayerFilter.Length > 0) ? filteredPlayers : LoginsArr;
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3));
-        if (UI::BeginTable("players", 3, TABLE_FLAGS)) {
-            UI::TableSetupColumn("Fav Player", UI::TableColumnFlags::WidthFixed, 40.);
-            UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
-            UI::TableSetupColumn("Find Ghost", UI::TableColumnFlags::WidthFixed, 100.);
-            UI::ListClipper clip(players.Length);
-            while (clip.Step())
-                for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
-                    if (i >= int(players.Length)) break;
-                    auto j = players[i];
-                    if (j.GetType() !=  Json::Type::Object) {
-                        warn('not obj: ' + Json::Write(j));
-                        @j = Json::Object();
-                        j['key'] = 'unknown';
-                        j['names'] = Json::Object();
-                        j['names']['< UNK ERROR >'] = 1;
-                    }
-                    auto jNames = j['names'];
-                    if (jNames.GetType() != Json::Type::Object) break;
-                    auto names = jNames.GetKeys();
-                    string namesStr = Text::Join(names, ", ");
-                    string login = j['key'];
-                    UI::PushID(i);
-                    UI::TableNextRow();
-                    UI::TableNextColumn();
-                    DrawPlayerFavButton(login);
-                    UI::TableNextColumn();
-                    UI::AlignTextToFramePadding();
-                    UI::Text((i + 1) + ". " + namesStr);
-                    UI::TableNextColumn();
-                    UI::BeginDisabled(loading.Find(login) >= 0);
-                    if (UI::Button("Find Ghost##" + i)) OnClickFindGhost(j);
-                    UI::EndDisabled();
-                    UI::PopID();
-                }
-            UI::EndTable();
-        }
-        UI::PopStyleColor(1);
-    }
-    void FindAndLoadGhost(ref@ r) {
-        auto j = cast <Json::Value>(r);
-        trace(Json::Write(j));
-        string wsid = j['wsid'];
-        auto names = j['names'].GetKeys();
-        Update_ML_SetGhostLoading(wsid);
-        LoadGhostOfPlayer(wsid, s_currMap, Text::Join(names, ", "));
-        Update_ML_SetGhostLoaded(wsid);
-    }
-    void OnClickFindGhost(Json::Value@ j) {
-        loading.InsertLast(string(j['key']));
-        startnew(CoroutineFuncUserdata(this.FindAndLoadGhost), j);
-    }
-    void OnMapChange() override {
-        loading = {};
-    }
-    void UpdatePlayerFilter() {
-        filteredPlayers = {};
-        GetPlayersFromNameFilter(m_PlayerFilter, filteredPlayers);
     }
 }
 class RawBuffer {
@@ -1563,299 +1123,12 @@ class ResetHook : MLHook::HookMLEventsByType {
         if (scrubberMgr !is null) scrubberMgr.ResetAll();
     }
 }
-class SavedTab : Tab {
-    bool           cacheLoaded      = false;
-    bool           cacheLoadStarted = false;
-    Json::Value@[] ghostsForMap;
-    string[]       loading;
-    SavedTab() {
-        super("Saved");
-    }
-    void CheckLocalCache() {
-        if (cacheLoadStarted) return;
-        cacheLoadStarted = true;
-        startnew(CoroutineFunc(this.LoadCache));
-    }
-    void ClearLocalCache() {
-        cacheLoaded = false;
-        cacheLoadStarted = false;
-        ghostsForMap.RemoveRange(0, ghostsForMap.Length);
-    }
-    void DrawInner() override {
-        CheckLocalCache();
-        if (!cacheLoaded) {
-            UI::Text("Loading...");
-            return;
-        }
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3, .3, .3, .3));
-        if (UI::BeginTable("saved ghosts", 5, TABLE_FLAGS)) {
-            UI::TableSetupColumn("Ix", UI::TableColumnFlags::WidthFixed, 40.);
-            UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
-            UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 80.);
-            UI::TableSetupColumn("date", UI::TableColumnFlags::WidthFixed, 80.);
-            UI::TableSetupColumn("Load", UI::TableColumnFlags::WidthFixed, 50.);
-            UI::ListClipper clip(ghostsForMap.Length);
-            while (clip.Step()) {
-                for (int i = clip.DisplayStart; i < clip.DisplayEnd; i++) {
-                    auto j = ghostsForMap[i];
-                    string key = j['key'];
-                    string name = j.Get('name', "?");
-                    string time = Time::Format(j.Get('time', 0));
-                    string date = j.Get('date', '?');
-                    UI::PushID(i);
-                    UI::TableNextRow();
-                    UI::TableNextColumn();
-                    UI::AlignTextToFramePadding();
-                    UI::Text(Text::Format("%02d.", i + 1));
-                    UI::TableNextColumn();
-                    UI::Text(name);
-                    UI::TableNextColumn();
-                    UI::Text(time);
-                    UI::TableNextColumn();
-                    UI::Text(date);
-                    UI::TableNextColumn();
-                    UI::BeginDisabled(loading.Find(key) >= 0);
-                    if (UI::Button("Load##"+i)) startnew(CoroutineFuncUserdata(this.LoadGhost), j);
-                    UI::EndDisabled();
-                    UI::PopID();
-                }
-            }
-            UI::EndTable();
-        }
-        UI::PopStyleColor();
-    }
-    void LoadCache() {
-        GetGhostsForMap(s_currMap, ghostsForMap);
-        if (ghostsForMap.Length > 1) ghostsForMap.Sort(SortGhosts);
-        cacheLoaded = true;
-    }
-    void LoadGhost(ref@ r) {
-        auto j = cast<Json::Value>(r);
-        string key = j['key'];
-        string name = j['name'];
-        string time = Time::Format(int(j['time']));
-        loading.InsertLast(key);
-        Notify("Loading ghost: " + name + " / " + time);
-        if (IsGhostLoaded(j)) {
-            NotifyWarning("Ghost already loaded: " + name + " / " + time);
-            sleep(1000);
-        } else Cache_LoadGhost(key);
-        auto ix = loading.Find(key);
-        if (ix >= 0) loading.RemoveAt(ix);
-    }
-    void OnMapChange() override {
-        ClearLocalCache();
-    }
-}
-class SaveGhostsTab : Tab {
+class SaveGhostsTab {
     uint               inputsGen        = 0;
     GhostInputsLoader@ inputsLoader;
-    uint[]             saving;
+    string             Name             = "Curr Ghosts";
     bool               showInputsWindow = false;
     bool               watchLoopActive  = false;
-    SaveGhostsTab() {
-        super("Curr Ghosts");
-    }
-    void DrawInner() override {
-        auto mgr = Get(GetApp());
-        if (mgr is null) return;
-        if (mgr.Ghosts.Length == 0) {
-            UI::Text("No ghosts loaded.");
-            return;
-        }
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3));
-        if (UI::BeginTable("save-ghosts", 7, TABLE_FLAGS)) {
-            UI::TableSetupColumn("Ix", UI::TableColumnFlags::WidthFixed, 30.);
-            UI::TableSetupColumn("Name", UI::TableColumnFlags::WidthStretch);
-            UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 70.);
-            UI::TableSetupColumn("Inputs", UI::TableColumnFlags::WidthFixed, 32.);
-            UI::TableSetupColumn("Spectate", UI::TableColumnFlags::WidthFixed, 32.);
-            UI::TableSetupColumn("Save", UI::TableColumnFlags::WidthFixed, 32.);
-            UI::TableSetupColumn("Unload", UI::TableColumnFlags::WidthFixed, 32.);
-            int launchedCpIx = Ghosts_PP::GetLaunchedCpGhostIx(mgr);
-            UI::ListClipper clip(mgr.Ghosts.Length);
-            while (clip.Step())
-                for (int i = clip.DisplayStart; i < Math::Min(clip.DisplayEnd, mgr.Ghosts.Length); i++) {
-                    UI::PushID(i);
-                    DrawSaveGhost(mgr.Ghosts[i], i, GetInstanceIdAtIx(mgr, i), int(i) == launchedCpIx);
-                    UI::PopID();
-                }
-            UI::EndTable();
-        }
-        UI::PopStyleColor();
-        this.DrawInputs();
-    }
-    void DrawInputs() {
-        if (!showInputsWindow) return;
-        UI::SetNextWindowSize(640, 480, UI::Cond::FirstUseEver);
-        if (UI::Begin("Ghost Inputs###ghost-inputs", showInputsWindow)) DrawInputsWindowBody();
-        UI::End();
-    }
-    void DrawInputsWindowBody() {
-        GhostInputsLoader@ loader = inputsLoader;
-        if (loader is null || loader.parser is null) {
-            UI::Text("No input data.");
-            return;
-        }
-        TmInputChange@[]@ inputs = loader.parser.inputs;
-        loader.EnsureRows();
-        GhostInputRow@[]@ rows = loader.rows;
-        if (loader.Active) {
-            UI::ProgressBar(loader.Progress, vec2(-1, 0), loader.parser.tickIx + " / " + loader.parser.ticks + " ticks · " + loader.EtaText);
-            UI::Text(inputs.Length + " input changes (so far) · " + loader.cps.Length + " CPs");
-            UI::Dummy(vec2(0, 4));
-        } else if (loader.finished) {
-            UI::AlignTextToFramePadding();
-            UI::Text(inputs.Length + " input changes · " + loader.cps.Length + " CPs · parsed in " + Time::Format(loader.ElapsedMs) + " \\$<\\$ab4 | \\$i Decode of inputs may have errors. Please report issues. \\$>");
-            UI::Dummy(vec2(0, 4));
-        } else if (loader.failed) {
-            UI::Text("Parsing failed at tick " + loader.parser.tickIx + " / " + loader.parser.ticks + " after " + inputs.Length + " changes: " + loader.error);
-            UI::Dummy(vec2(0, 4));
-        } else {
-            UI::Text("Parsing cancelled (" + loader.cancelReason + "); " + inputs.Length + " input changes (partial).");
-            UI::Dummy(vec2(0, 4));
-        }
-        if (rows.Length == 0) return;
-        auto flags = UI::TableFlags::RowBg | UI::TableFlags::SizingFixedFit | UI::TableFlags::ScrollY | UI::TableFlags::Resizable | UI::TableFlags::Hideable | UI::TableFlags::Reorderable;
-        UI::PushStyleColor(UI::Col::TableRowBgAlt, vec4(.3, .3, .3, .3));
-        if (UI::BeginTable("ghost-inputs", 9, flags, UI::GetContentRegionAvail())) {
-            UI::TableSetupScrollFreeze(0, 1);
-            UI::TableSetupColumn("Time", UI::TableColumnFlags::WidthFixed, 84.);
-            UI::TableSetupColumn("Steer", UI::TableColumnFlags::WidthFixed, 64.);
-            UI::TableSetupColumn("Acc", UI::TableColumnFlags::WidthFixed, 42.);
-            UI::TableSetupColumn("Brk", UI::TableColumnFlags::WidthFixed, 42.);
-            UI::TableSetupColumn("Horn", UI::TableColumnFlags::WidthFixed, 46.);
-            UI::TableSetupColumn("Respawn", UI::TableColumnFlags::WidthFixed, 84.);
-            UI::TableSetupColumn("Mouse", UI::TableColumnFlags::WidthFixed | UI::TableColumnFlags::DefaultHide, 80.);
-            UI::TableSetupColumn("Tick", UI::TableColumnFlags::WidthFixed, 50.);
-            UI::TableSetupColumn("Slots", UI::TableColumnFlags::WidthStretch);
-            UI::TableHeadersRow();
-            UI::ListClipper clip(rows.Length);
-            while (clip.Step()) for (int i = clip.DisplayStart; i < Math::Min(clip.DisplayEnd, int(rows.Length)); i++) DrawInputsRow(rows[i]);
-            UI::EndTable();
-        }
-        UI::PopStyleColor();
-    }
-    void DrawSaveGhost(NGameGhostClips_SClipPlayerGhost@ gc, uint i, uint id, bool isLaunchedCp) {
-        CGameCtnGhost@ gm = gc.GhostModel;
-        auto rt = Time::Format(gm.RaceTime);
-        UI::TableNextRow();
-        UI::TableNextColumn();
-        UI::AlignTextToFramePadding();
-        UI::Text(Text::Format("%02d. ", i + 1));
-#if SIG_DEVELOPER
-        AddSimpleTooltip("InstanceId: " + Text::Format("0x%08x", id));
-#endif
-        UI::TableNextColumn();
-        string name = Text::OpenplanetFormatCodes(gm.GhostNickname);
-        if (isLaunchedCp) name += " \\$z\\$888[CP-sync]";
-        UI::Text(name);
-        if (isLaunchedCp) AddSimpleTooltip("CP-synced flying respawn PB (special clip player)");
-        UI::TableNextColumn();
-        UI::Text(rt);
-        UI::TableNextColumn();
-        bool clicked = UI::Button(Icons::ThList + "##" + i);
-        AddSimpleTooltip("Inputs");
-        if (clicked) ShowInputs(gm);
-        UI::TableNextColumn();
-        clicked = UI::Button(Icons::Eye + "##" + i);
-        AddSimpleTooltip("Spectate");
-        if (clicked) {
-            auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-            if (ps is null) throw("null playground script");
-            if (S_SetGhostAlphaTo1) ps.Ghosts_SetMaxAlpha(S_GhostOpacitySolo);
-            g_SaveGhostTab.StartWatchGhostsLoopLoop();
-            auto mgr = Get(GetApp());
-            auto id_ = GetInstanceIdAtIx(mgr, i);
-            if (int(mgr.Ghosts[i].GhostModel.RaceTime) < int(ps.Now) - lastSetStartTime) Call_Ghosts_SetStartTime(ps, ps.Now);
-            g_BlockNextGhostsSetTimeAny = true;
-            log_info("spectating ghost with instance id: " + id_);
-            ps.UnspawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(GetApp().CurrentPlayground.Players[0]).ScriptAPI));
-            ps.UIManager.UIAll.ForceSpectator = true;
-            ps.UIManager.UIAll.SpectatorForceCameraType = 3;
-            ps.UIManager.UIAll.Spectator_SetForcedTarget_Ghost(MwId(id_));
-            if (scrubberMgr !is null && !scrubberMgr.IsStdPlayback) startnew(SetEngineSoundVolumeDB, S_EngineSoundsDB);
-        }
-        UI::TableNextColumn();
-        UI::BeginDisabled(saving.Find(id) >= 0);
-        clicked = UI::Button(Icons::FloppyO + "##" + i);
-        AddSimpleTooltip("Save " + gm.GhostNickname + "'s " + rt + " ghost for later.");
-        if (clicked) startnew(CoroutineFuncUserdata(SaveGhost), gm);
-        UI::EndDisabled();
-        UI::TableNextColumn();
-        clicked = UI::Button(Icons::Times + "##" + i);
-        AddSimpleTooltip("Unload ghost");
-        if (clicked) {
-            auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-            if (ps is null) throw("null playground script");
-            auto mgr = Get(GetApp());
-            auto id_ = GetInstanceIdAtIx(mgr, i);
-            Update_ML_SetGhostUnloaded(NadeoServices::LoginToAccountId(mgr.Ghosts[i].GhostModel.GhostLogin));
-            log_info("unloading ghost with instance id: " + id_);
-            ps.GhostMgr.Ghost_Remove(MwId(id_));
-            int ix = saving.Find(id_);
-            if (ix >= 0) saving.RemoveAt(ix);
-        }
-    }
-    void OnMapChange() override {
-        saving = {};
-    }
-    void SaveGhost(ref@ ghostRef) {
-        auto gm = cast<CGameCtnGhost>(ghostRef);
-        if (gm is null) throw("null ghostRef");
-        auto fileName = Text::Join({ gm.GhostNickname, gm.Validate_ChallengeUid.GetName(), tostring(Time::Stamp) }, "_") + ".ghost.gbx";
-        auto gs = CGameGhostScript();
-        Dev::SetOffset(gs, 0x18, uint(-1));
-        Dev::SetOffset(gs, 0x1C, uint(0));
-        Dev::SetOffset(gs, 0x20, Dev::ForceCast<uint64>(gm).Get());
-        Dev::SetOffset(gs, 0x28, uint64(0));
-        Dev::SetOffset(gs, 0x30, uint64(0));
-        if (gs is null) {
-            NotifyWarning("Failed to create CGameGhostScript");
-            return;
-        }
-        GetApp().Network.ClientManiaAppPlayground.DataFileMgr.Ghost_Upload(HTTP_BASE_URL + "save_ghost/" + fileName, gs, "");
-        yield(10);
-        if (gs !is null) {
-            Dev::SetOffset(gs, 0x20, uint64(0));
-            gs.MwAddRef();
-            gs.MwRelease();
-        }
-        auto login = gm.GhostLogin;
-        auto wsid = NadeoServices::LoginToAccountId(login);
-        auto stamp = Time::Stamp;
-        auto j = Json::Object();
-        j['wsid'] = wsid;
-        j['uid'] = gm.Validate_ChallengeUid.GetName();
-        j['time'] = gm.RaceTime;
-        j['timestamp'] = stamp;
-        j['date'] = Time::FormatString("%Y-%m-%d", stamp);
-        j['fileName'] = fileName;
-        j['replayUrl'] = GetGhostLocalURL(fileName);
-        j['key'] = fileName;
-        j['name'] = gm.GhostNickname;
-        AddLogin(wsid, login, NadeoServices::GetDisplayNameAsync(wsid));
-        Ghosts[fileName] = GhostsArr.Length;
-        GhostsArr.InsertLast(j);
-        IO::File f(INDEX_GHOSTS_FILE, IO::FileMode::Append);
-        f.WriteLine(Json::Write(j));
-        f.Close();
-        g_Saved.ClearLocalCache();
-    }
-    void ShowInputs(CGameCtnGhost@ g, GhostInputsSource source = GhostInputsSource::ClipManager, ClearTask@ devTask = null) {
-        inputsGen++;
-        @inputsLoader = null;
-        showInputsWindow = true;
-        try {
-            @inputsLoader = GhostInputsLoader(g, inputsGen, this, source);
-            if (devTask !is null) @inputsLoader.devTask = devTask;
-            startnew(CoroutineFunc(inputsLoader.Run));
-        } catch {
-            showInputsWindow = false;
-            if (devTask !is null) devTask.Release();
-            NotifyWarning("Failed to read ghost inputs: " + getExceptionInfo());
-        }
-    }
     void StartWatchGhostsLoopLoop() {
         startnew(CoroutineFunc(this.WatchGhostsToLoopThem));
     }
@@ -1880,25 +1153,6 @@ class SaveGhostsTab : Tab {
         }
         watchLoopActive = false;
         g_BlockNextGhostsSetTimeAny = false;
-    }
-}
-class ScrubberDebugTab : Tab {
-    ScrubberDebugTab() {
-        super("[D] Scrubber");
-    }
-    void DrawInner() override {
-        auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-        UI::Columns(2);
-        DrawValLabel(tostring(scrubberMgr.mode), "scrubberMgr.mode");
-        DrawValLabel(scrubberMgr.pauseAt, "scrubberMgr.pauseAt");
-        DrawValLabel(scrubberMgr.playbackSpeed, "scrubberMgr.playbackSpeed");
-        DrawValLabel(scrubberMgr.subSecondOffset, "scrubberMgr.subSecondOffset");
-        DrawValLabel(scrubberMgr.unpausedFlag, "scrubberMgr.unpausedFlag");
-        DrawValLabel(lastSpectatedGhostRaceTime, "lastSpectatedGhostRaceTime");
-        DrawValLabel(lastLoadedGhostRaceTime, "lastLoadedGhostRaceTime");
-        DrawValLabel(lastDraw_StartTime, "lastDraw_StartTime");
-        if (ps !is null) DrawValLabel(ps.Now, "ps.Now");
-        UI::Columns(1);
     }
 }
 class ScrubberMgr {
@@ -2116,23 +1370,6 @@ class SpectateHook : MLHook::HookMLEventsByType {
         else g_SaveGhostTab.StartWatchGhostsLoopLoop();
     }
 }
-class Tab {
-    string Name;
-    Tab(const string&in name) {
-        Name = name;
-    }
-    void Draw() {
-        if (!UI::BeginTabItem(Name)) return;
-        UI::BeginChild("tab-child-" + Name);
-        DrawInner();
-        UI::EndChild();
-        UI::EndTabItem();
-    }
-    void DrawInner() {
-        throw("overload me");
-    }
-    void OnMapChange() { }
-}
 class TmInputChange : Ghosts_PP::IInputChange {
     int tick;
     uint64 states;
@@ -2250,32 +1487,6 @@ class ToggleHook : MLHook::HookMLEventsByType {
         Update_ML_SetGhostUnloaded(wsid);
         yield();
         startnew(Update_ML_SyncAll);
-    }
-}
-class UrlTab : Tab {
-    bool   loading = false;
-    string m_URL;
-    UrlTab() {
-        super("URL");
-    }
-    void DrawInner() override {
-        UI::BeginDisabled(loading);
-        bool pEnter;
-        m_URL = UI::InputText("URL", m_URL, pEnter, UI::InputTextFlags::EnterReturnsTrue);
-        UI::SameLine();
-        if (UI::Button("Load##url") || pEnter) startnew(CoroutineFunc(this.LoadURL));
-        UI::EndDisabled();
-    }
-    void LoadURL() {
-        loading = true;
-        string url = m_URL;
-        log_info("Loading ghost from URL: " + url);
-        LoadGhostFromUrl(url, url);
-        m_URL = "";
-        loading = false;
-    }
-    void OnMapChange() override {
-        m_URL = "";
     }
 }
 void Main() {
@@ -2412,47 +1623,6 @@ void RenderEarly() {
     }
     UI::End();
 }
-void RenderInterface() {
-    if (!GameVersionSafe || !permissionsOkay || !g_Initialized || !S_ShowWindow || !S_EnableInEditor && GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
-    if (!hasDoneInit) startnew(Initialize);
-    UI::SetNextWindowSize(600, 300, UI::Cond::FirstUseEver);
-    if (UI::Begin("\\$dd5" + Icons::HandPointerO + "\\$z " + PluginName, S_ShowWindow)) {
-        if (GetApp().PlaygroundScript is null) {
-            UI::Text("Please load a map in Solo mode");
-#if SIG_DEVELOPER
-            UI::BeginTabBar("save or load ghosts");
-            g_DebugTab.Draw();
-            g_ScrubDebug.Draw();
-            g_DebugClips.Draw();
-            g_DebugCacheTab.Draw();
-            g_DebugLaunchedPbGhostTab.Draw();
-            g_Favorites.Draw();
-            g_Players.Draw();
-            UI::EndTabBar();
-#endif
-        } else if (!(hasDoneInit && !isLoading)) UI::Text("Loading...");
-        else {
-            if (UI::BeginChild("main-rhs")) {
-                UI::BeginTabBar("save or load ghosts");
-                g_SaveGhostTab.Draw();
-                g_LoadGhostTab.Draw();
-#if SIG_DEVELOPER
-                g_DebugTab.Draw();
-                g_ScrubDebug.Draw();
-                g_DebugClips.Draw();
-                g_DebugCacheTab.Draw();
-                g_DebugLaunchedPbGhostTab.Draw();
-#endif
-                UI::EndTabBar();
-            }
-            UI::EndChild();
-        }
-    }
-    UI::End();
-}
-void RenderMenu() {
-    if (GameVersionSafe && permissionsOkay && g_Initialized && UI::MenuItem("\\$888" + Icons::HandPointerO + "\\$z " + PluginName, "", S_ShowWindow)) S_ShowWindow = !S_ShowWindow;
-}
 void Update(float dt) {
     g_DT_sec = (g_DT = dt) * 0.001;
 }
@@ -2488,45 +1658,6 @@ void _CheckForNameToAddSoon(ref@ r) {
             break;
         }
     }
-}
-void _LoadGhostsNear(ref@ r) {
-    auto args = cast<uint[]>(r);
-    if (g_GhostFinder is null) return;
-    Json::Value@[] found;
-    auto path = '/map/' + g_GhostFinder.uid + '/' + args[0] + '/refresh';
-    AssertGoodPath(path);
-    auto url = "https://map-monitor.xk.io" + path;
-    log_trace("[CallMapMonitorApiPath] Requesting: " + url);
-    Net::HttpRequest@ req = Net::HttpGet(url);
-    while (!req.Finished()) yield();
-    auto resp = req.Json();
-    if (resp.GetType() != Json::Type::Object || resp['tops'].GetType() != Json::Type::Array || resp['tops'].Length == 0 || resp['tops'][0].GetType() != Json::Type::Object || resp['tops'][0]['top'].GetType() != Json::Type::Array) NotifyWarning('Failed to find ghosts around ' + Time::Format(args[0]));
-    else {
-        auto recs = resp['tops'][0]['top'];
-        log_debug('SearchForRanks found: ' + Json::Write(recs));
-        for (uint i = 0; i < recs.Length; i++) {
-            auto accountId = string(recs[i]['accountId']);
-            recs[i]['time'] = int(recs[i]['score']);
-            recs[i]['login'] = NadeoServices::AccountIdToLogin(accountId);
-            recs[i]['name'] = NadeoServices::GetDisplayNameAsync(accountId);
-            if (recs[i]['accountId'] == "07386a4c-f744-40f6-82a6-7b8a037f3500") continue;
-            found.InsertLast(recs[i]);
-        }
-    }
-    string[] wsids;
-    for (uint i = 0; i < found.Length; i++) if (!IsGhostLoaded(found[i])) wsids.InsertLast(found[i]['accountId']);
-    log_trace('FindAroundTime (' + args[0] + ', ' + args[1] + '): ' + Text::Join(wsids, ", "));
-    for (int i = 0; i < Math::Min(wsids.Length, args[1]); i++) SendEvent_TMGame_Record_Toggle(wsids[i]);
-    isLoadingGhosts = false;
-}
-void _LoadingDoneCoro() {
-    yield();
-    LoadingGhosts_Loading--;
-    if (LoadingGhosts_Loading == 0) {
-        LoadingGhosts_NbDone = 0;
-        LoadingGhosts_NbError = 0;
-        LoadingGhosts_NbTotal = 0;
-    } else if (LoadingGhosts_Loading < 0) warn_every_60_s('calculated negative number of ghost loading coros!');
 }
 void _OnEnabledOrStart() {
     trace('registering callback & hook');
@@ -2564,7 +1695,6 @@ void AddLogin(const string&in wsid, const string&in login, string _name) {
     IO::File f(CACHE_LOGINS_FILE, IO::FileMode::Append);
     f.WriteLine(Json::Write(j));
     f.Close();
-    g_Players.UpdatePlayerFilter();
 }
 void AddSimpleTooltip(const string&in msg) {
     if (!UI::IsItemHovered()) return;
@@ -2607,18 +1737,6 @@ void BeforeRender() {
     pos = (screenScaled - vec2(S_XWidth * screenScaled.x, ySize)) * vec2(S_ScrubberCenterX ? 0.5 : S_XPosRel, S_YPosRel);
     size = screenScaled * vec2(S_XWidth, 0);
     size.y = ySize;
-}
-void Cache_LoadGhost(const string&in key) {
-    if (Ghosts.Exists(key)) {
-        auto j = GhostsArr[int(Ghosts[key])];
-        Update_ML_SetGhostLoading(j['wsid']);
-        LoadGhostFromUrl(j['fileName'], GetGhostLocalURL(key));
-        Update_ML_SetGhostLoaded(j['wsid']);
-        NotifySuccess("Loaded ghost.");
-    } else NotifyWarning("Ghost not in cache.");
-}
-string CalcRecId(const string&in wsid, const string&in uid, uint time, uint stamp) {
-    return Crypto::MD5(Crypto::MD5(wsid) + Crypto::MD5(uid + tostring(time) + tostring(stamp)));
 }
 void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, int startTime) {
     g_BlockAllGhostsSetTimeNow = false;
@@ -2680,23 +1798,6 @@ float Clip_GetDuration(CGameCtnMediaClip@ clip) {
     float maxEnd = 0;
     for (uint i = 0; i < _activeClip.Tracks.Length; i++) if (_activeClip.Tracks[i] !is null && _activeClip.Tracks[i].Blocks.Length > 0) maxEnd = Math::Max(_activeClip.Tracks[i].Blocks[_activeClip.Tracks[i].Blocks.Length - 1].End, maxEnd);
     return maxEnd;
-}
-void CopiableLabel(const string&in label, const string&in copy, bool useCols = false) {
-    bool clicked;
-    if (useCols) {
-        UI::Text(label);
-        UI::NextColumn();
-        UI::Text(copy);
-        clicked = UI::IsItemClicked();
-        UI::NextColumn();
-    } else {
-        UI::Text(label + ": " + copy);
-        clicked = UI::IsItemClicked();
-    }
-    if (clicked) {
-        IO::SetClipboard(copy);
-        Notify("Copied: " + copy);
-    }
 }
 float CSmArenaRules_GetGhostAlpha(CSmArenaRules@ arenaRules) {
     return Dev::GetOffsetFloat(arenaRules, O_CSMARENARULES_MAXGHOSTALPHA);
@@ -2870,30 +1971,6 @@ void DrawInputsRow(GhostInputRow@ row) {
     }
     TextATFP(s);
 }
-void DrawPlayerFavButton(const string&in login) {
-    if (Favorites.Exists(login) && bool(FavoritesArr[int(Favorites[login])]['f'])) {
-        if (UI::ButtonColored(Icons::Star + "##" + login, .3) && Favorites.Exists(login)) {
-            auto j = FavoritesArr[int(Favorites[login])];
-            Favorites.Delete(login);
-            j['f'] = false;
-            SaveFavoriteToCache(j);
-            g_Favorites.UpdatePlayerFilter();
-        }
-    } else if (UI::Button(Icons::StarO + "##" + login)) {
-        auto j = Json::Object();
-        j['key'] = login;
-        j['f'] = true;
-        if (Favorites.Exists(login)) {
-            @j = FavoritesArr[int(Favorites[login])];
-            j['f'] = true;
-        } else {
-            Favorites[login] = FavoritesArr.Length;
-            FavoritesArr.InsertLast(j);
-        }
-        SaveFavoriteToCache(j);
-        g_Favorites.UpdatePlayerFilter();
-    }
-}
 void DrawScrubber() {
     if (!S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
@@ -3042,21 +2119,6 @@ bool DrawUnlockTimelineButton(CSmArenaRulesMode@ ps) {
     UI::EndDisabled();
     return ret;
 }
-void DrawValLabel(const string&in v, const string&in l) {
-    UI::Text(l + ": ");
-    UI::NextColumn();
-    UI::Text(v);
-    UI::NextColumn();
-}
-void DrawValLabel(uint v, const string&in l) {
-    DrawValLabel(tostring(v), l);
-}
-void DrawValLabel(float v, const string&in l) {
-    DrawValLabel(tostring(v), l);
-}
-void DrawValLabel(bool v, const string&in l) {
-    DrawValLabel(tostring(v), l);
-}
 void ForceGhostAlphaLoop() {
     auto app = GetApp();
     while (true) {
@@ -3126,29 +2188,6 @@ uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
 CGameCtnMediaClipPlayer@ GetCurrPgMediaClipPlayer(CGameCtnApp@ app) {
     return (app.CurrentPlayground !is null && app.CurrentPlayground.GameTerminals.Length > 0) ? app.CurrentPlayground.GameTerminals[0].MediaClipPlayer : null;
 }
-void GetFavoritesFromNameFilter(const string&in filter, Json::Value@[]@ arr) {
-    string fLower = filter.ToLower();
-    for (uint i = 0; i < FavoritesArr.Length; i++) {
-        auto j = FavoritesArr[i];
-        if (!bool(j['f'])) continue;
-        string key = j['key'];
-        if (!Logins.Exists(key)) {
-            warn("Missing login finding favs: " + key);
-            continue;
-        }
-        auto login = GetLogin(key);
-        auto names = login['names'].GetKeys();
-        for (uint n = 0; n < names.Length; n++)
-            if (MatchFilter(fLower, string(names[n]))) {
-                arr.InsertLast(login);
-                break;
-            }
-    }
-}
-string[] GetGhostClipPlayerDebugValues(CGameCtnMediaClipPlayer@ player) {
-    if (player is null) return { "not found" };
-    return { "totalTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TOTAL_TIME)), "curTime:", tostring(Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_CURR_TIME)), "doMotionInterp:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_MOTION_INTERP)), "doDeltaAdvance:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE)), "1B0: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_1), "318: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_2), "33C: " + Dev::GetOffsetFloat(player, O_GHOSTCLIPPLAYER_TIME_SPEED_3), "CanPause:", tostring(Dev::GetOffsetUint32(player, O_GHOSTCLIPPLAYER_IS_PLAYING)) };
-}
 string GetGhostFilename(const string&in key) {
     auto r = GHOSTS_DIR + key;
     if (!key.EndsWith(".ghost.gbx")) r += ".ghost.gbx";
@@ -3166,13 +2205,6 @@ NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(NGameGhostClips_SMgr@ m
 }
 string GetGhostLocalURL(const string&in key) {
     return HTTP_BASE_URL + "get_ghost/" + key;
-}
-void GetGhostsForMap(const string&in uid, Json::Value@[]@ arr) {
-    if (uid.Length == 0) return;
-    for (uint i = 0; i < GhostsArr.Length; i++) {
-        auto j = GhostsArr[i];
-        if (uid == string(j['uid'])) arr.InsertLast(j);
-    }
 }
 uint GetInstanceIdAtIx(NGameGhostClips_SMgr@ mgr, uint ix) {
     if (mgr is null) return uint(-1);
@@ -3219,17 +2251,6 @@ uint16 GetOffset(const string&in className, const string&in memberName) {
 }
 CGameCtnMediaClipPlayer@ GetPBClipPlayer(NGameGhostClips_SMgr@ mgr) {
     return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, 0x50));
-}
-void GetPlayersFromNameFilter(const string&in filter, Json::Value@[]@ arr) {
-    string fLower = filter.ToLower();
-    for (uint i = 0; i < LoginsArr.Length; i++) {
-        auto names = LoginsArr[i]['names'].GetKeys();
-        for (uint n = 0; n < names.Length; n++)
-            if (MatchFilter(fLower, string(names[n]))) {
-                arr.InsertLast(LoginsArr[i]);
-                break;
-            }
-    }
 }
 CPlugSound@ GetSound_SpecialBoostLoop() {
     auto boostSoundFid = Fids::GetGame("GameData/Vehicles/Cars/CommonMedia/Audio/SpecialBoost_Loop.Sound.Gbx");
@@ -3297,42 +2318,6 @@ void InitGP() {
     trace('init done');
     g_Initialized = true;
 }
-void Initialize() {
-    if (hasDoneInit) return;
-    hasDoneInit = isLoading = true;
-    if (!IO::FolderExists(GHOSTS_DIR)) IO::CreateFolder(GHOSTS_DIR);
-    PopulateFromFile(Logins, LoginsArr, CACHE_LOGINS_FILE);
-    PopulateFromFile(Favorites, FavoritesArr, CACHE_FAVORITES_FILE, true);
-    PopulateFromFile(Ghosts, GhostsArr, INDEX_GHOSTS_FILE);
-    PopulateFromFile(Maps, MapsArr, IO::FromStorageFolder("maps.jsons"));
-    for (uint i = 0; i < LoginsArr.Length; i++) {
-        string login = LoginsArr[i]['key'];
-        auto names = LoginsArr[i]['names'].GetKeys();
-        for (uint n = 0; n < names.Length; n++) {
-            string name = names[n];
-            LoginNames[login + name] = true;
-        }
-    }
-    if (server is null) {
-        @server = HttpServer("127.0.0.1", 29907);
-        if (server.state != ServerState::NotStarted) throw("Cannot start HTTP server twice.");
-        @server.socket = Net::Socket();
-        log_info("Starting server: " + server.host + ":" + server.port);
-        if (!server.socket.Listen(server.host, server.port)) {
-            log_warn('HttpServer terminated with error: failed to start listening');
-            server.state = ServerState::Error;
-            try {
-                server.socket.Close();
-            } catch { }
-            @server.socket = null;
-        } else {
-            server.state = ServerState::Running;
-            log_info("Server running.");
-            startnew(CoroutineFunc(server.AcceptConnections));
-        }
-    }
-    isLoading = false;
-}
 bool IsGhostLoaded(Json::Value@ j) {
     int time = int(j['time']);
     auto mgr = Get(GetApp());
@@ -3358,10 +2343,6 @@ bool IsSpectatingGhost(CGamePlaygroundScript@ ps = null) {
 bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
     return ps is null ? false : ps.Now >= 0x2000000;
 }
-void LoadGhostAsync(ref@ r) {
-    auto args = cast<string[]>(r);
-    LoadGhostFromUrl(args[0], args[1]);
-}
 void LoadGhostFromUrl(const string&in filename, const string&in url) {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     auto task = ps.DataFileMgr.Ghost_Download(filename, url);
@@ -3374,39 +2355,6 @@ void LoadGhostFromUrl(const string&in filename, const string&in url) {
     MwId instId = ps.GhostMgr.Ghost_Add(task.Ghost, S_UseGhostLayer);
     print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
     LoadingGhosts_NbDone++;
-}
-void LoadGhostOfPlayer(const string&in wsid, const string&in uid, const string&in name = "") {
-    LoadingGhosts_Loading++;
-    LoadingGhosts_NbTotal++;
-    auto recs = GetMapPlayerListRecordList({ wsid }, uid);
-    if (recs is null || recs.Length == 0) {
-        NotifyWarning("Could not load ghost of " + (name.Length > 0 ? name : wsid) + ". (It might not exist.)");
-        LoadingGhosts_GhostError(1);
-    } else LoadGhostFromUrl(recs[0].FileName, recs[0].ReplayUrl);
-    startnew(_LoadingDoneCoro);
-}
-void LoadGhostOfPlayers(string[]@ wsids, const string&in uid) {
-    LoadingGhosts_Loading++;
-    LoadingGhosts_NbTotal += wsids.Length;
-    log_trace('Getting ghosts for ' + wsids.Length + ' players');
-    auto recs = GetMapPlayerListRecordList(wsids, uid);
-    if (recs is null || recs.Length == 0) {
-        NotifyWarning("Could not load ghosts for " + Text::Join(wsids, ', '));
-        LoadingGhosts_GhostError(wsids.Length);
-    } else {
-        log_trace('Found ' + recs.Length + ' ghosts for ' + wsids.Length + ' players');
-        LoadGhostsAsync(recs);
-    }
-    startnew(_LoadingDoneCoro);
-}
-void LoadGhostsAsync(CMapRecord@[]@ recs) {
-    awaitable@[] coros;
-    for (uint i = 0; i < recs.Length; i++) coros.InsertLast(startnew(LoadGhostAsync, array<string> = { string(recs[i].FileName), recs[i].ReplayUrl }));
-    await(coros);
-}
-void LoadGhostsNear(uint time, uint nbGhosts) {
-    isLoadingGhosts = true;
-    startnew(_LoadGhostsNear, array<uint> = { time, nbGhosts });
 }
 void LoadingGhosts_GhostError(uint nbGhosts) {
     LoadingGhosts_NbError += nbGhosts;
@@ -3468,15 +2416,10 @@ void MapCoro() {
         lastLoadedGhostRaceTime = 0;
         maxTime = 0.;
         if (s_currMap.Length > 0) @g_GhostFinder = GhostFinder();
-        if (tabs is null) return;
-        for (uint i = 0; i < tabs.Length; i++) tabs[i].OnMapChange();
         if (scrubberMgr is null) return;
         scrubberMgr.ResetAll();
         Unapply();
     }
-}
-bool MatchFilter(const string&in filter, const string&in text) {
-    return filter.Length == 0 || text.ToLower().Contains(filter);
 }
 void ML_PG_Callback(ref@ r) {
     if (scrubberMgr !is null && GetApp().CurrentPlayground !is null && GetApp().PlaygroundScript !is null) scrubberMgr.Update();
@@ -3488,10 +2431,6 @@ void Notify(const string&in msg) {
 void NotifyError(const string&in msg) {
     warn(msg);
     UI::ShowNotification(Meta::ExecutingPlugin().Name + ": Error", msg, vec4(.9, .3, .1, .3), 12000);
-}
-void NotifySuccess(const string&in msg) {
-    UI::ShowNotification(Meta::ExecutingPlugin().Name, msg, vec4(.4, .7, .1, .3), 12000);
-    trace("Notified: " + msg);
 }
 void NotifyWarning(const string&in msg, const int time = 12000) {
     warn(msg);
@@ -3668,11 +2607,6 @@ void SetUpWindow() {
     UI::PushStyleColor(UI::Col::FrameBgHovered, frameHBgCol);
     UI::SetNextWindowSize(int(size.x), 0 /*int(size.y)*/, UI::Cond::Always);
     UI::SetNextWindowPos(int(pos.x), int(pos.y), UI::Cond::Always);
-}
-bool SortGhosts(const Json::Value@ const&in a, const Json::Value@ const&in b) {
-    if (a is null) return false;
-    if (b is null) return true;
-    return (int(a['time']) - int(b['time'])) < 0;
 }
 void TextATFP(const string&in text) {
     UI::AlignTextToFramePadding();
