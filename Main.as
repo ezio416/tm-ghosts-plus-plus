@@ -39,7 +39,6 @@ bool                     g_BlockAllGhostsSetTimeNow             = true;
 bool                     g_BlockNextGhostsSetTimeAny;
 float                    g_DT_sec                               = 0.02;
 bool                     g_Initialized                          = false;
-SaveGhostsTab            g_SaveGhostTab;
 uint16                   GhostClipsMgrOffset                    = 0;
 dictionary               ghostWsidsLoaded;
 dictionary               ghostWsidsLoading;
@@ -70,6 +69,7 @@ string                   setVolumeOrigBytes;
 uint64                   setVolumePtr;
 UnapplyHookFn@[]         unapplyHookFns;
 dictionary               warnTracker;
+bool                     watchLoopActive                        = false;
 funcdef bool UnapplyHookFn();
 enum LogLevel {
     Error,
@@ -281,34 +281,6 @@ class ResetHook : MLHook::HookMLEventsByType {
         if (scrubberMgr !is null) scrubberMgr.ResetAll();
     }
 }
-class SaveGhostsTab {
-    bool watchLoopActive = false;
-    void StartWatchGhostsLoopLoop() {
-        startnew(CoroutineFunc(this.WatchGhostsToLoopThem));
-    }
-    void WatchGhostsToLoopThem() {
-        if (watchLoopActive) return;
-        watchLoopActive = true;
-        while (IsSpectatingGhost() && watchLoopActive) {
-            while (IsSpectatingGhost() && int(GetApp().PlaygroundScript.Now) < (int(lastSpectatedGhostRaceTime) + lastSetStartTime + 60 - 10)) yield();
-            if (!IsSpectatingGhost()) break;
-            try {
-                if (scrubberMgr !is null && !scrubberMgr.IsPaused && !scrubberMgr.isScrubbing) {
-                    if (!scrubberMgr.IsStdPlayback) {
-                        scrubberMgr.DoUnpause();
-                        trace('DoPause soon because !IsStdPlayback');
-                        startnew(CoroutineFunc(scrubberMgr.DoPause));
-                        startnew(SetEngineSoundVolumeDB, S_EngineSoundsDB);
-                    }
-                    scrubberMgr.SetProgress(0.001);
-                }
-            } catch { }
-            yield();
-        }
-        watchLoopActive = false;
-        g_BlockNextGhostsSetTimeAny = false;
-    }
-}
 class ScrubberMgr {
     PlaybackSpeeds _pbSpeed                 = PlaybackSpeeds::x1;
     bool           isScrubbing              = false;
@@ -518,7 +490,7 @@ void Main() {
         SetCurrentGhostValues();
         if (IsSpectatingGhost()) {
             trace("starting watch loop on init because we're spectating a ghost");
-            g_SaveGhostTab.StartWatchGhostsLoopLoop();
+            startnew(WatchGhostsToLoopThem);
         }
     }
     Meta::StartWithRunContext(Meta::RunContext::AfterMainLoop, ForceGhostAlphaLoop);
@@ -650,7 +622,7 @@ void _OnEnabledOrStart() {
     MLHook::RegisterMLHook(resetHook, "RaceMenuEvent_NextMap", true);
     MLHook::RegisterMLHook(resetHook, "RaceMenuEvent_Exit", true);
     SetCurrentGhostValues();
-    if (IsSpectatingGhost()) g_SaveGhostTab.StartWatchGhostsLoopLoop();
+    if (IsSpectatingGhost()) startnew(WatchGhostsToLoopThem);
 }
 void _SetActiveClip(CGameCtnMediaClip@ clip) {
     if (clip is _activeClip) return;
@@ -1031,6 +1003,28 @@ void WatchAndRemoveFadeOut() {
         while (app.RootMap !is null && uid == app.RootMap.EdChallengeId) yield();
     }
 }
+void WatchGhostsToLoopThem() {
+    if (watchLoopActive) return;
+    watchLoopActive = true;
+    while (IsSpectatingGhost() && watchLoopActive) {
+        while (IsSpectatingGhost() && int(GetApp().PlaygroundScript.Now) < (int(lastSpectatedGhostRaceTime) + lastSetStartTime + 60 - 10)) yield();
+        if (!IsSpectatingGhost()) break;
+        try {
+            if (scrubberMgr !is null && !scrubberMgr.IsPaused && !scrubberMgr.isScrubbing) {
+                if (!scrubberMgr.IsStdPlayback) {
+                    scrubberMgr.DoUnpause();
+                    trace('DoPause soon because !IsStdPlayback');
+                    startnew(CoroutineFunc(scrubberMgr.DoPause));
+                    startnew(SetEngineSoundVolumeDB, S_EngineSoundsDB);
+                }
+                scrubberMgr.SetProgress(0.001);
+            }
+        } catch { }
+        yield();
+    }
+    watchLoopActive = false;
+    g_BlockNextGhostsSetTimeAny = false;
+}
 bool _CGSHPI_CloseInGameMenu(CMwStack&in stack) {
     if (stack.CurrentEnum(0) == int(CGameScriptHandlerPlaygroundInterface::EInGameMenuResult::Quit) && scrubberMgr !is null && !scrubberMgr.unpausedFlag) {
         scrubberMgr.ResetAll();
@@ -1134,7 +1128,7 @@ bool _Spectator_SetForcedTarget_Ghost(CMwStack&in stack, CMwNod@ nod) {
     else if (S_LogLevel >= LogLevel::Info) print("[INFO] SetForcedTarget_Ghost called for a ghost that does not exist; inst id: " + Text::Format("#%08x", ghostInstId.Value));
     lastSpectatedGhostInstanceId = ghostInstId;
     lastSpectatedGhostRaceTime = ghost is null ? 0 : ghost.GhostModel.RaceTime;
-    g_SaveGhostTab.StartWatchGhostsLoopLoop();
+    startnew(WatchGhostsToLoopThem);
     return true;
 }
 void _OnCameraUpdatePos(uint64 rdx) {
