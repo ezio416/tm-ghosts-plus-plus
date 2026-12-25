@@ -61,7 +61,6 @@ const int      TABLE_FLAGS                   = UI::TableFlags::SizingStretchProp
 [Setting hidden]                                                                                                                                                                                      string             S_SavedOkayGameVersion            = "";
 [Setting hidden]                                                                                                                                                                                      bool               S_ShowWindow                      = true;
 [Setting hidden]                                                                                                                                                                                      bool               S_UseGhostLayer                   = true;
-HttpResponse             _404_Response                          = HttpResponse(404, "Not found");
 CGameCtnMediaClip@       _activeClip;
 float                    _activeClipDuration;
 float                    _clipTimeToSet                         = 0;
@@ -144,7 +143,6 @@ Json::Value@[]           MapsArr;
 double                   maxTime                                = 0.;
 MemPatcher               MP_Set338Pattern1                      = MemPatcher("03 00 00 F3 0F 11 91 ?? 03 00 00 76", { 3 }, { "90 90 90 90 90 90 90 90" });
 MemPatcher               MP_Set338Pattern2                      = MemPatcher("CD CC 4C 3E F3 0F 11 89 ?? 03 00 00 C3", { 4 }, { "90 90 90 90 90 90 90 90" });
-vec2                     pendingScroll;
 bool                     permissionsOkay                        = false;
 vec2                     pos;
 bool                     requestEnded                           = true;
@@ -156,7 +154,6 @@ string                   s_currMap;
 vec2                     screen;
 vec2                     screenScaled;
 ScrubberMgr              scrubberMgr;
-HttpServer@              server;
 int                      setGhostStartTimeNextFrame             = 0;
 string                   setVolumeOrigBytes;
 uint64                   setVolumePtr;
@@ -239,12 +236,6 @@ enum ScrubberSpecCamera {
     Cam3 = 0x14,
     BW   = 0x15
 }
-enum ServerState {
-    NotStarted,
-    Running,
-    Shutdown,
-    Error
-}
 class AnimMgr {
     float animDuration;
     float animOut           = 0.0;
@@ -294,55 +285,6 @@ class ClearTask {
         else if (dataFileMgr !is null) dataFileMgr.TaskResult_Release(task.Id);
         else if (scoreMgr !is null) scoreMgr.TaskResult_Release(task.Id);
         else warn("ClearTask.Release called but I don't know how to handle this type: " + Reflection::TypeOf(nod).Name);
-    }
-}
-class DGameCtnGhost : RawBufferElem {
-    DGameCtnGhost(CGameCtnGhost@ nod) {
-        if (nod is null) throw("not a CGameCtnGhost");
-        super(Dev::ForceCast<uint64>(nod).Get(), 0x330);
-    }
-    DGameCtnGhost_CPs@ get_Checkpoints() {
-        return DGameCtnGhost_CPs(this.GetBuffer(GetOffset("CGameCtnGhost", "NbRespawns") + 0x8, 0x8));
-    }
-    DGameCtnGhost_PlayerInputs@ get_Inputs() {
-        return DGameCtnGhost_PlayerInputs(this.GetBuffer(GetOffset("CGameCtnGhost", "Validate_GameModeCustomData") + (0x1A0 - 0x188), 0x18));
-    }
-}
-class DGameCtnGhost_CP : RawBufferElem {
-    DGameCtnGhost_CP(RawBufferElem@ el) {
-        if (el.size != 0x8) throw("invalid size for DGameCtnGhost_CP");
-        super(el.ptr, el.size);
-    }
-    int get_cpIndex() {
-        return (this.GetInt32(0x0));
-    }
-    int get_cpTime() {
-        return (this.GetInt32(0x4));
-    }
-}
-class DGameCtnGhost_CPs : RawBuffer {
-    DGameCtnGhost_CPs(RawBuffer@ buf) {
-        super(buf.ptr, buf.size, buf.structBehindPtr);
-    }
-    DGameCtnGhost_CP@ GetCP(uint i) {
-        return DGameCtnGhost_CP(this[i]);
-    }
-}
-class DGameCtnGhost_PlayerInput : RawBufferElem {
-    DGameCtnGhost_PlayerInput(RawBufferElem@ el) {
-        if (el.size != 0x18) throw("invalid size for DGameCtnGhost_PlayerInput");
-        super(el.ptr, el.size);
-    }
-    int get_ticks() {
-        return (this.GetInt32(0xC));
-    }
-}
-class DGameCtnGhost_PlayerInputs : RawBuffer {
-    DGameCtnGhost_PlayerInputs(RawBuffer@ buf) {
-        super(buf.ptr, buf.size, buf.structBehindPtr);
-    }
-    DGameCtnGhost_PlayerInput@ GetPlayerInput(uint i) {
-        return DGameCtnGhost_PlayerInput(this[i]);
     }
 }
 class FunctionHookHelper : HookHelper {
@@ -519,199 +461,6 @@ class HookHelper {
         return true;
     }
 }
-class HttpResponse {
-    string        _body;
-    MemoryBuffer@ _buf;
-    dictionary    headers;
-    int           status = 405;
-    string get_body() {
-        return _body;
-    }
-    void set_body(const string&in value) {
-        _body = value;
-        headers['Content-Length'] = tostring(value.Length);
-    }
-    HttpResponse() {
-        InitHeaders(0);
-    }
-    HttpResponse(int status, const string&in body = "") {
-        InitHeaders(body.Length);
-        this.status = status;
-        this.body = body;
-    }
-    HttpResponse(int status, MemoryBuffer@ buf) {
-        buf.Seek(0);
-        InitHeaders(buf.GetSize(), "application/octet-stream");
-        this.status = status;
-        @this._buf = buf;
-    }
-    void InitHeaders(uint contentLength, const string&in contentType = "text/plain") {
-        headers['Content-Length'] = tostring(contentLength);
-        headers['Content-Type'] = contentType;
-        headers['Server'] = "AngelScript HttpServer " + Meta::ExecutingPlugin().Version;
-        headers['Connection'] = "close";
-    }
-    const string StatusMsgText() {
-        switch (status) {
-            case 200: return "OK";
-            case 404: return "Not Found";
-            case 405: return "Method Not Allowed";
-            case 500: return "Internal Server Error";
-        }
-        if (status < 300) return "OK?";
-        if (status < 400) return "Redirect?";
-        if (status < 500) return "Request Error?";
-        return "Server Error?";
-    }
-}
-class HttpServer {
-    string       host  = "localhost";
-    uint16       port  = 29805;
-    Net::Socket@ socket;
-    ServerState  state = ServerState::NotStarted;
-    HttpServer(uint16 port) {
-        this.port = port;
-    }
-    HttpServer(const string&in hostname) {
-        this.host = hostname;
-    }
-    HttpServer(const string&in hostname, uint16 port) {
-        this.port = port;
-        this.host = hostname;
-    }
-    void AcceptConnections() {
-        while (state == ServerState::Running) {
-            yield();
-            auto client = socket.Accept();
-            if (client is null) continue;
-            log_info("Accepted new client // Remote: " + client.GetRemoteIP());
-            startnew(CoroutineFuncUserdata(this.RunClient), client);
-        }
-    }
-    void RunClient(ref@ clientRef) {
-        auto client = cast<Net::Socket>(clientRef);
-        if (client is null) return;
-        uint clientStarted = Time::Now;
-        while (Time::Now - clientStarted < 10000 && client.Available() == 0) yield();
-        if (client.Available() == 0) {
-            log_info("Timing out client: " + client.GetRemoteIP());
-            client.Close();
-            return;
-        }
-        string reqLine;
-        if (!client.ReadLine(reqLine)) {
-            log_warn("RunRequest: could not read first line!");
-        } else {
-            reqLine = reqLine.Trim();
-            auto reqParts = reqLine.Split(" ", 3);
-            log_trace("RunRequest got first line: " + reqLine + " (parts: " + reqParts.Length + ")");
-            dictionary headers;
-            string nextLine;
-            while (true) {
-                while (client.Available() == 0) yield();
-                client.ReadLine(nextLine);
-                nextLine = nextLine.Trim();
-                if (nextLine.Length > 0) {
-                    auto parts = nextLine.Split(":", 2);
-                    if (parts.Length < 2) log_warn("Header line failed to parse: " + nextLine + " // " + parts[0]);
-                    else {
-                        headers[parts[0]] = parts[1];
-                        if (parts[0].ToLower().Contains("authorization")) parts[1] = "<auth omitted>";
-                        log_trace("Parsed header line: " + parts[0] + ": " + parts[1]);
-                    }
-                }
-                else break;
-            }
-            log_trace("Got " + headers.GetSize() + " headers.");
-            if (!reqParts[2].StartsWith("HTTP/1.")) {
-                log_warn("Unsupported HTTP version: " + reqParts[2]);
-            } else {
-                MemoryBuffer@ buf;
-                if (headers.Exists('Content-Length')) @buf = client.ReadBuffer(Text::ParseInt(string(headers['Content-Length'])));
-                if (client.Available() > 0) log_warn("After reading headers and body there are " + client.Available() + " bytes remaining!");
-                HttpResponse@ resp = HttpResponse();
-                try {
-                    log_trace("Route: " + reqParts[1]);
-                    if (buf is null) @buf = MemoryBuffer();
-                    log_trace("Data length: " + buf.GetSize());
-                    if (reqParts[1].StartsWith('/save_ghost/')) {
-                        if (reqParts[0] != "POST" && reqParts[0] != "GET") @resp = HttpResponse(405, "Must be a POST or GET request.");
-                        else if (!reqParts[1].ToLower().EndsWith(".ghost.gbx")) @resp = _404_Response;
-                        else {
-                            uint suffix = 0;
-                            auto lastSlash = reqParts[1].LastIndexOf("/");
-                            if (lastSlash == -1) @resp = HttpResponse(400, "Bad path: " + reqParts[1]);
-                            else {
-                                auto filename = Net::UrlDecode(reqParts[1].SubStr(lastSlash + 1));
-                                auto fullPath = GetGhostFilename(filename);
-                                while (IO::FileExists(fullPath)) {
-                                    suffix++;
-                                    if (suffix >= 100) throw("More than 100 replays with the same filename...");
-                                }
-                                string folderPath = Path::GetDirectoryName(fullPath);
-                                if (reqParts[0] == "GET")
-                                    try {
-                                        IO::File gfile(fullPath, IO::FileMode::Read);
-                                        @resp = HttpResponse(200, gfile.ReadToEnd());
-                                    } catch {
-                                        @resp = HttpResponse(500, "Exception reading ghost: " + getExceptionInfo());
-                                    }
-                                else {
-                                    if (S_ShowSaveNotifications) Notify("Saving ghost to: " + fullPath);
-                                    if (!IO::FolderExists(folderPath)) IO::CreateFolder(folderPath, true);
-                                    buf.Seek(0);
-                                    IO::File f(GetGhostFilename(filename), IO::FileMode::Write);
-                                    f.Write(buf);
-                                    f.Close();
-                                    @resp = HttpResponse(200, fullPath);
-                                }
-                            }
-                        }
-                    } else if (reqParts[1].StartsWith('/get_ghost/')) {
-                        if (reqParts[0] != "GET") @resp = HttpResponse(405, "Must be a GET request.");
-                        else if (!reqParts[1].StartsWith("/get_ghost/")) @resp = _404_Response;
-                        else try {
-                            auto key = reqParts[1].Replace("/get_ghost/", "");
-                            log_trace('loading ghost: ' + key);
-                            if (!Ghosts.Exists(key)) @resp = _404_Response;
-                            else {
-                                @buf = ReadGhost(key);
-                                log_trace('got buf: ' + buf.GetSize());
-                                @resp = HttpResponse(200, buf);
-                            }
-                        } catch {
-                            log_warn("Exception in HandleGetGhost: " + getExceptionInfo());
-                            @resp = HttpResponse(500);
-                        }
-                    } else {
-                        log_trace("Did not find route.");
-                        @resp = _404_Response;
-                    }
-                } catch {
-                    if (S_LogLevel >= LogLevel::Error) error("[ERROR] Exception in RequestHandler: " + getExceptionInfo());
-                    resp.status = 500;
-                    resp.body = "Exception: " + getExceptionInfo();
-                }
-                auto keys = resp.headers.GetKeys();
-                for (uint i = 0; i < keys.Length; i++) keys[i] += keys[i].ToLower().Contains("authorization") ? ": <auth omitted>" : ": " + string(resp.headers[keys[i]]);
-                string fullResponse = reqParts[2] + " " + resp.status + " " + resp.StatusMsgText() + "\r\n" + Text::Join(keys, "\r\n") + "\r\n\r\n" + resp.body;
-                auto respBuf = MemoryBuffer();
-                respBuf.Write(fullResponse);
-                log_debug("Response: " + fullResponse);
-                if (resp._buf !is null) {
-                    resp._buf.Seek(0);
-                    respBuf.WriteFromBuffer(resp._buf, resp._buf.GetSize());
-                }
-                respBuf.Seek(0);
-                client.Write(respBuf, respBuf.GetSize());
-                log_info("[" + Time::Stamp + " | " + client.GetRemoteIP() + "] " + reqParts[0] + " " + reqParts[1] + " " + resp.status);
-                log_trace("Completed request.");
-            }
-        }
-        log_trace("Closing client.");
-        client.Close();
-    }
-}
 class MemPatcher {
     bool      applied;
     string[]@ expected;
@@ -838,23 +587,6 @@ class RawBufferElem {
     void SetUint32(uint o, uint value) {
         CheckOffset(o, 4);
         Dev::Write(ptr + o, value);
-    }
-}
-class ReferencedGhost {
-    CGameCtnGhost@ ghost;
-    ReferencedGhost(CGameCtnGhost@ ghost_) {
-        if (Reflection::GetRefCount(ghost_) < 1) throw("ghost has no ref count");
-        ghost_.MwAddRef();
-        @this.ghost = ghost_;
-    }
-    ~ReferencedGhost() {
-        Release();
-    }
-    void Release() {
-        if (ghost !is null) {
-            ghost.MwRelease();
-            @ghost = null;
-        }
     }
 }
 class ResetHook : MLHook::HookMLEventsByType {
@@ -1213,9 +945,6 @@ void OnDisabled() {
 void OnEnabled() {
     _OnEnabledOrStart();
 }
-void OnMouseWheel(int x, int y) {
-    pendingScroll = vec2(x, y);
-}
 void OnSettingsChanged() {
     OnUpdatedGpsScrubbingSetting();
 }
@@ -1269,7 +998,6 @@ void Render() {
     nvg::Text(pos, _loadingStr);
 }
 void RenderEarly() {
-    pendingScroll = vec2();
     if (!g_ShowUnlockTimerPrompt) return;
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
     if (IsTimerUnlocked(ps)) {
@@ -1462,12 +1190,6 @@ float Clip_GetDuration(CGameCtnMediaClip@ clip) {
     for (uint i = 0; i < _activeClip.Tracks.Length; i++) if (_activeClip.Tracks[i] !is null && _activeClip.Tracks[i].Blocks.Length > 0) maxEnd = Math::Max(_activeClip.Tracks[i].Blocks[_activeClip.Tracks[i].Blocks.Length - 1].End, maxEnd);
     return maxEnd;
 }
-float CSmArenaRules_GetGhostAlpha(CSmArenaRules@ arenaRules) {
-    return Dev::GetOffsetFloat(arenaRules, O_CSMARENARULES_MAXGHOSTALPHA);
-}
-void CSmArenaRules_SetGhostAlpha(CSmArenaRules@ arenaRules, float maxGhostAlpha) {
-    Dev::SetOffset(arenaRules, O_CSMARENARULES_MAXGHOSTALPHA, maxGhostAlpha);
-}
 float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isSpectating, float setProg) {
     auto forcedCamType = ps.UIManager.UIAll.SpectatorForceCameraType;
     UI::BeginDisabled(!isSpectating);
@@ -1557,11 +1279,6 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         warn("Disabled to prevent cheating with ghost offsets");
     }
     return setProg;
-}
-void DrawInputFlag(bool on, const string&in mark) {
-    UI::AlignTextToFramePadding();
-    if (on) UI::Text(mark);
-    else UI::TextDisabled("·");
 }
 void DrawInputsForVisId(uint targetVisId) {
     CSceneVehicleVis@[] viss = VehicleState::GetAllVis(GetApp().GameScene);
@@ -1755,7 +1472,7 @@ void ForceGhostAlphaLoop() {
                 continue;
             }
             auto cp = cast<CSmArenaClient>(app.CurrentPlayground);
-            if (cp !is null && cp.Arena !is null && cp.Arena.Rules !is null) CSmArenaRules_SetGhostAlpha(cp.Arena.Rules, S_GhostOpacityTimeAttack);
+            if (cp !is null && cp.Arena !is null && cp.Arena.Rules !is null) Dev::SetOffset(cp.Arena.Rules, O_CSMARENARULES_MAXGHOSTALPHA, S_GhostOpacityTimeAttack);
         }
     }
 }
@@ -1801,11 +1518,6 @@ uint GetCurrentlySpecdGhostInstanceId(CSmArenaRulesMode@ ps) {
 CGameCtnMediaClipPlayer@ GetCurrPgMediaClipPlayer(CGameCtnApp@ app) {
     return (app.CurrentPlayground !is null && app.CurrentPlayground.GameTerminals.Length > 0) ? app.CurrentPlayground.GameTerminals[0].MediaClipPlayer : null;
 }
-string GetGhostFilename(const string&in key) {
-    auto r = GHOSTS_DIR + key;
-    if (!key.EndsWith(".ghost.gbx")) r += ".ghost.gbx";
-    return r;
-}
 NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(NGameGhostClips_SMgr@ mgr, uint instanceId) {
     auto lsb = instanceId & 0x000FFFFF;
     auto bufCapacity = Dev::GetOffsetUint32(mgr, GhostInstIdsOffset + 0x10);
@@ -1816,8 +1528,8 @@ NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(NGameGhostClips_SMgr@ m
     for (uint i = 0; i < bufCapacity; i++) if (GetInstanceIdAtIx(mgr, i) == instanceId) return mgr.Ghosts[i];
     return null;
 }
-string GetGhostLocalURL(const string&in key) {
-    return HTTP_BASE_URL + "get_ghost/" + key;
+uint GetGhostVisEntityId(NGameGhostClips_SClipPlayerGhost@ g) {
+    return (g is null) ? 0x0FF00000 : ::Dev::GetOffsetUint32(g, 0x0);
 }
 uint GetInstanceIdAtIx(NGameGhostClips_SMgr@ mgr, uint ix) {
     if (mgr is null) return uint(-1);
@@ -1834,22 +1546,6 @@ Json::Value@ GetLogin(const string&in login) {
 }
 CGameCtnMediaClipPlayer@ GetMainClipPlayer(NGameGhostClips_SMgr@ mgr) {
     return cast<CGameCtnMediaClipPlayer>(Dev::GetOffsetNod(mgr, 0x30));
-}
-CMapRecord@[]@ GetMapPlayerListRecordList(string[]@ wsids, const string&in mapUid) {
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    MwFastBuffer<wstring> wsidsBuf;
-    for (uint i = 0; i < wsids.Length; i++) wsidsBuf.Add(wsids[i]);
-    auto resp = ps.ScoreMgr.Map_GetPlayerListRecordList(ps.UserMgr.Users[0].Id, wsidsBuf, mapUid, "PersonalBest", "", "TimeAttack", "");
-    WaitAndClearTaskLater(resp, ps.ScoreMgr);
-    if (resp.HasFailed || !resp.HasSucceeded) {
-        log_warn('GetMapPlayerListRecordList failed: ' + resp.ErrorCode + ", " + resp.ErrorType + ", " + resp.ErrorDescription);
-        return null;
-    }
-    CMapRecord@[] ret;
-    log_debug('GetMapPlayerListRecordList found ' + resp.MapRecordList.Length + ' records for ' + wsidsBuf.Length + ' players.');
-    log_debug('wsids: ' + Text::Join(wsids, ','));
-    for (uint i = 0; i < resp.MapRecordList.Length; i++) ret.InsertLast(resp.MapRecordList[i]);
-    return ret;
 }
 uint GetMaxGhostDuration(CGameCtnApp@ app) {
     return GetMaxGhostDuration(Get(app));
@@ -1899,9 +1595,6 @@ bool GetStatusFromOpenplanet() {
         return RetryGetStatus(2000);
     }
 }
-uint64 GhostInputWithoutPulse(uint64 states) {
-    return states & ~(uint64(0x7F) << 27);
-}
 bool GPSScrubbing_Active() {
     if (GetApp().RootMap is null) {
         _lastMapMwIdVal = 0;
@@ -1931,15 +1624,6 @@ void InitGP() {
     trace('init done');
     g_Initialized = true;
 }
-bool IsGhostLoaded(Json::Value@ j) {
-    int time = int(j['time']);
-    auto mgr = Get(GetApp());
-    for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-        auto gm = mgr.Ghosts[i].GhostModel;
-        if (int(gm.RaceTime) == time && gm.GhostNickname == j['name']) return true;
-    }
-    return false;
-}
 bool IsPlayerDriving() {
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
     if (cp is null || cp.GameTerminals.Length == 0) return false;
@@ -1955,23 +1639,6 @@ bool IsSpectatingGhost(CGamePlaygroundScript@ ps = null) {
 }
 bool IsTimerUnlocked(CSmArenaRulesMode@ ps) {
     return ps is null ? false : ps.Now >= 0x2000000;
-}
-void LoadGhostFromUrl(const string&in filename, const string&in url) {
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    auto task = ps.DataFileMgr.Ghost_Download(filename, url);
-    WaitAndClearTaskLater(task, ps.DataFileMgr);
-    if (task.HasFailed || !task.HasSucceeded) {
-        log_warn('Ghost_Download failed: ' + task.ErrorCode + ", " + task.ErrorType + ", " + task.ErrorDescription);
-        LoadingGhosts_GhostError(1);
-        return;
-    }
-    MwId instId = ps.GhostMgr.Ghost_Add(task.Ghost, S_UseGhostLayer);
-    print('Instance ID: ' + instId.GetName() + " / " + Text::Format("%08x", instId.Value));
-    LoadingGhosts_NbDone++;
-}
-void LoadingGhosts_GhostError(uint nbGhosts) {
-    LoadingGhosts_NbError += nbGhosts;
-    LoadingGhosts_NbTotal -= nbGhosts;
 }
 void log_debug(const string&in msg) {
     if (S_LogLevel >= LogLevel::Debug) trace("[DEBUG] " + msg);
@@ -2057,27 +1724,6 @@ void PauseClipPlayers(NGameGhostClips_SMgr@ mgr, float currTime) {
     SetGhostClipPlayerPaused(GetMainClipPlayer(mgr), currTime);
     SetGhostClipPlayerPaused(GetPBClipPlayer(mgr), currTime);
 }
-void PopulateFromFile(dictionary@ d, Json::Value@[]@ arr, const string&in path, bool checkRemoved = false) {
-    if (!IO::FileExists(path)) return;
-    IO::File f(path, IO::FileMode::Read);
-    while (!f.EOF()) {
-        auto l = f.ReadLine().Trim();
-        if (l.Length == 0) continue;
-        auto j = Json::Parse(l);
-        string key = string(j['key']);
-        if (d.Exists(key)) @arr[int(d[key])] = j;
-        else {
-            d[key] = arr.Length;
-            arr.InsertLast(j);
-        }
-    }
-}
-MemoryBuffer@ ReadGhost(const string&in key) {
-    auto fname = GetGhostFilename(key);
-    if (!IO::FileExists(fname) && IO::FileExists(fname.Replace('.ghost.gbx', '.replay.gbx'))) fname = fname.Replace('.ghost.gbx', '.replay.gbx');
-    IO::File f(fname, IO::FileMode::Read);
-    return f.Read(f.Size());
-}
 void RenderKey(const vec2&in pos, const vec2&in size, const string&in text, float value, int fillDir = 0, bool drawPct = false) {
     vec4 borderColor = Setting_Keyboard_BorderColor;
     if (fillDir == 0) borderColor.w *= Math::Abs(value) > 0.1f ? 1.0f : Setting_Keyboard_InactiveAlpha;
@@ -2132,14 +1778,6 @@ bool RetryGetStatus(uint delay) {
     }
     trace('retrying...');
     return GetStatusFromOpenplanet();
-}
-void SaveFavoriteToCache(Json::Value@ j) {
-    IO::File f(CACHE_FAVORITES_FILE, IO::FileMode::Append);
-    f.WriteLine(Json::Write(j));
-    f.Close();
-}
-void SendEvent_TMGame_Record_Toggle(const string&in wsid) {
-    MLHook::Queue_SH_SendCustomEvent("TMGame_Record_ToggleGhost", {wsid});
 }
 void SetCurrentGhostValues() {
     auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
@@ -2221,10 +1859,6 @@ void SetUpWindow() {
     UI::SetNextWindowSize(int(size.x), 0 /*int(size.y)*/, UI::Cond::Always);
     UI::SetNextWindowPos(int(pos.x), int(pos.y), UI::Cond::Always);
 }
-void TextATFP(const string&in text) {
-    UI::AlignTextToFramePadding();
-    UI::Text(text);
-}
 void Unapply() {
     if (!EngineSounds_applied) return;
     if (setVolumePtr == 0) throw("setVolumePtr == 0");
@@ -2259,11 +1893,6 @@ void Update_ML_SetGhostLoaded(const string&in wsid) {
     if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
     ghostWsidsLoaded[wsid] = true;
     MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", { "SetGhostLoaded", wsid });
-}
-void Update_ML_SetGhostLoading(const string&in wsid) {
-    if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
-    ghostWsidsLoading[wsid] = true;
-    MLHook::Queue_MessageManialinkPlayground("SetFocusedRecord", { "SetGhostLoading", wsid });
 }
 void Update_ML_SetGhostUnloaded(const string&in wsid) {
     if (ghostWsidsLoaded.Exists(wsid)) ghostWsidsLoaded.Delete(wsid);
@@ -2440,7 +2069,7 @@ void _OnCameraUpdatePos(uint64 rdx) {
     }
     auto mgr = Get(GetApp());
     if (pg is null || mgr is null) return;
-    auto entId = Ghosts_PP::GetGhostVisEntityId(GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg)));
+    auto entId = GetGhostVisEntityId(GetGhostFromInstanceId(mgr, GetCurrentlySpecdGhostInstanceId(pg)));
     if (entId == 0x0FF00000) {
         if (Math::Abs(lastLoc.tx * lastLoc.ty * lastLoc.tz) > 0.0001) {
             Dev::Write(rdx, lastLoc);
@@ -2458,59 +2087,4 @@ void After_UpdateMTClipCurrTime(CMwNod@ rbx) {
     if (clipPlayer is null) warn("clipPlayer null");
     _hasClipTimeToSet = false;
     Dev::SetOffset(clipPlayer, O_GHOSTCLIPPLAYER_CURR_TIME3, _clipTimeToSet);
-}
-namespace Ghosts_PP {
-    void Call_Ghosts_SetStartTime(CSmArenaRulesMode@ ps, uint startTime) {
-        ::Call_Ghosts_SetStartTime(ps, startTime);
-    }
-    CGameCtnGhost@[]@ GetCurrentGhosts(CGameCtnApp@ app) {
-        auto mgr = Get(app);
-        if (mgr is null) return null;
-        CGameCtnGhost@[] ghosts;
-        for (uint i = 0; i < mgr.Ghosts.Length; i++) ghosts.InsertLast(mgr.Ghosts[i].GhostModel);
-        return ghosts;
-    }
-    NGameGhostClips_SClipPlayerGhost@ GetGhostFromInstanceId(CGameCtnApp@ app, uint instanceId) {
-        auto mgr = Get(app);
-        return mgr is null ? null : ::GetGhostFromInstanceId(mgr, instanceId);
-    }
-    CheckpointIxTime@[]@ GetGhostCheckpoints(CGameCtnGhost@ ghost) {
-        CheckpointIxTime@[] ret;
-        auto cps = DGameCtnGhost(ghost).Checkpoints;
-        for (uint i = 0; i < cps.Length; i++) {
-            auto cp = cps.GetCP(i);
-            ret.InsertLast(CheckpointIxTime(uint(cp.cpIndex), int64(cp.cpTime)));
-        }
-        return ret;
-    }
-    uint GetGhostVisEntityId(NGameGhostClips_SClipPlayerGhost@ g) {
-        return (g is null) ? 0x0FF00000 : ::Dev::GetOffsetUint32(g, 0x0);
-    }
-    NGameGhostClips_SClipPlayerGhost@ GetLaunchedCpGhost(NGameGhostClips_SMgr@ mgr) {
-        auto ix = GetLaunchedCpGhostIx(mgr);
-        if (ix <= -1) return null;
-        return mgr.Ghosts[ix];
-    }
-    int GetLaunchedCpGhostInstanceId(NGameGhostClips_SMgr@ mgr) {
-        auto ix = GetLaunchedCpGhostIx(mgr);
-        if (ix > -1) return int(GetInstanceIdAtIx(mgr, ix));
-        return -1;
-    }
-    int GetLaunchedCpGhostIx(NGameGhostClips_SMgr@ mgr) {
-        if (mgr is null) return -1;
-        auto pbClip = GetPBClipPlayer(mgr);
-        if (pbClip !is null && pbClip.Clip !is null && pbClip.Clip.Tracks.Length > 0) for (uint i = 0; i < mgr.Ghosts.Length; i++) if (mgr.Ghosts[i].Clip.Tracks[0] is pbClip.Clip.Tracks[0]) return int(i);
-        return -1;
-    }
-    uint GetSpectatingGhostInstanceId(CGameCtnApp@ app) {
-        return GetCurrentlySpecdGhostInstanceId(cast<CSmArenaRulesMode>(app.PlaygroundScript));
-    }
-    bool IsSpectatingGhost() {
-        return ::IsSpectatingGhost();
-    }
-    namespace Dev {
-        Json::Value@ GetWatchDebugState() {
-            return null;
-        }
-    }
 }
