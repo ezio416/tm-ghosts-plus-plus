@@ -693,38 +693,8 @@ void Render() {
     nvg::FillColor(vec4(1));
     nvg::Text(pos, _loadingStr);
 }
-void RenderEarly() {
-    if (!g_ShowUnlockTimerPrompt) return;
-    auto ps = cast<CSmArenaRulesMode>(GetApp().PlaygroundScript);
-    if (IsTimerUnlocked(ps)) {
-        g_ShowUnlockTimerPrompt = false;
-        return;
-    }
-    if (UI::Begin("G++ Timeline Unlock", g_ShowUnlockTimerPrompt)) {
-        UI::TextWrapped("You can unlock the timeline to skip forward in a ghost. \\$f80Experimental.\n\n\\$iNote: The button is disabled while you are driving. Spectate a ghost to enable the unlock button.\n");
-        if (IsTimerUnlocked(ps)) {
-            if (UI::Button("Close Window")) g_ShowUnlockTimerPrompt = false;
-        } else if (DrawUnlockTimelineButton(ps)) g_ShowUnlockTimerPrompt = false;
-        UI::Separator();
-        S_SuppressUnlockTimelinePrompt = UI::Checkbox("Don't remind me again?", S_SuppressUnlockTimelinePrompt);
-    }
-    UI::End();
-}
 void Update(float dt) {
     g_DT_sec = dt * 0.001;
-}
-void _CheckForNameToAddSoon(ref@ r) {
-    auto args = cast<string[]>(r);
-    string name = args[0];
-    uint time = Text::ParseUInt(args[1]);
-    auto mgr = Get(GetApp());
-    if (mgr is null) return;
-    for (uint i = 0; i < mgr.Ghosts.Length; i++) {
-        auto g = mgr.Ghosts[i].GhostModel;
-        if (string(g.GhostNickname) == name && g.RaceTime == time) {
-            break;
-        }
-    }
 }
 void _OnEnabledOrStart() {
     trace('registering callback & hook');
@@ -825,36 +795,14 @@ bool CanFindInGameMTForGPS(CGameCtnMediaClipGroup@ clipGroup) {
     if (clipGroup !is null) for (uint i = 0; i < clipGroup.Clips.Length; i++) if (clipGroup.Clips[i] !is null && CanFindGPSInClip(clipGroup.Clips[i])) return true;
     return false;
 }
-float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isSpectating, float setProg) {
+float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool, float setProg) {
     auto forcedCamType = ps.UIManager.UIAll.SpectatorForceCameraType;
-    UI::BeginDisabled(!isSpectating);
-    bool exit = UI::Button(Icons::Reply + "##scrubber-back", vec2(btnWidth, 0));
-    UI::EndDisabled();
-    UI::SameLine();
     bool reset = UI::Button(Icons::Refresh + "##scrubber-toggle", vec2(btnWidth, 0));
-    UI::SameLine();
-    bool stepBack = UI::Button(scrubberMgr.IsPaused ? Icons::StepBackward : Icons::Backward + "##scrubber-step-back", vec2(btnWidth, 0));
-    UI::SameLine();
-    bool stepFwd = UI::Button((scrubberMgr.IsPaused ? Icons::StepForward : Icons::Forward) + "##scrubber-step-fwd", vec2(btnWidth, 0));
     UI::SameLine();
     bool clickCamera = UI::Button((forcedCamType == 0 ? Icons::VideoCamera : forcedCamType == 2 ? Icons::Arrows : Icons::Camera) + "##scrubber-toggle-cam", vec2(btnWidth, 0));
     bool rmbCamera = UI::IsItemHovered() && UI::IsMouseClicked(UI::MouseButton::Right);
-    AddSimpleTooltip("While spectating, cycle between cinematic cam, free cam, and the player camera.");
     UI::SameLine();
     bool clickCycleCams = UI::Button(tostring(S_SpecCamera) + "##scrubber-spec-cam", vec2(btnWidth, 0));
-    AddSimpleTooltip("Force the camera you spectate ghosts with (1, 2, 3) -- does not override mediatracker.");
-    if (UI::BeginPopupContextItem("ctx-ghost-cams")) {
-        if (UI::MenuItem("None", "", S_SpecCamera == ScrubberSpecCamera::None)) S_SpecCamera = ScrubberSpecCamera::None;
-        if (UI::MenuItem("Cam1", "", S_SpecCamera == ScrubberSpecCamera::Cam1)) S_SpecCamera = ScrubberSpecCamera::Cam1;
-        if (UI::MenuItem("Cam2", "", S_SpecCamera == ScrubberSpecCamera::Cam2)) S_SpecCamera = ScrubberSpecCamera::Cam2;
-        if (UI::MenuItem("Cam3", "", S_SpecCamera == ScrubberSpecCamera::Cam3)) S_SpecCamera = ScrubberSpecCamera::Cam3;
-        if (UI::MenuItem("BW", "", S_SpecCamera == ScrubberSpecCamera::BW)) S_SpecCamera = ScrubberSpecCamera::BW;
-        UI::EndPopup();
-    }
-    UI::BeginDisabled(S_SpecCamera == ScrubberSpecCamera::None);
-    UI::EndDisabled();
-    UI::SameLine();
-    DrawUnlockTimelineButton(ps);
     UI::SameLine();
     S_GhostOpacityOverrideOnline = UI::Checkbox("Set Ghost Opacity", S_GhostOpacityOverrideOnline);
     UI::SameLine();
@@ -863,42 +811,7 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
     S_GhostOpacitySolo = UI::SliderFloat("##ghostopac", S_GhostOpacitySolo, 0, 1);
     UI::EndDisabled();
     UI::PopItemWidth();
-    bool clickSetOffset = false;
-    if (exit) {
-        scrubberMgr.SetPlayback();
-        auto cp = GetApp().CurrentPlayground;
-        if (ps !is null && ps.UIManager !is null && cp !is null) {
-            MLHook::Queue_PG_SendCustomEvent("TMGame_Record_Spectate", { "" });
-            Call_Ghosts_SetStartTime(ps, -1);
-            ps.UIManager.UIAll.UISequence = CGamePlaygroundUIConfig::EUISequence::Playing;
-            ps.UIManager.UIAll.ForceSpectator = false;
-            ps.UIManager.UIAll.SpectatorForceCameraType = 15;
-            ps.UIManager.UIAll.Spectator_SetForcedTarget_Clear();
-            bool spawnIsMultilap = false;
-            CGameScriptMapSpawn@ spawn;
-            for (uint i = 0; i < ps.MapLandmarks.Length; i++) {
-                bool isMultilap = ps.MapLandmarks[i].Tag == "StartFinish";
-                if (ps.MapLandmarks[i].Tag != "Spawn" && !isMultilap) continue;
-                if (isMultilap) {
-                    if (ps.MapLandmarks[i].PlayerSpawn !is null && ps.MapLandmarks[i].Waypoint !is null && ps.MapLandmarks[i].Waypoint.IsMultiLap) {
-                        spawnIsMultilap = true;
-                        @spawn = ps.MapLandmarks[i].PlayerSpawn;
-                    }
-                } else if (spawn is null || spawnIsMultilap) {
-                    spawnIsMultilap = false;
-                    @spawn = ps.MapLandmarks[i].PlayerSpawn;
-                }
-            }
-            ps.SpawnPlayer(cast<CSmScriptPlayer>(cast<CSmPlayer>(cp.Players[0]).ScriptAPI), 0, 0, spawn, ps.Now);
-        }
-    }
     if (reset) setProg = 0.0001;
-    if (stepBack || stepFwd) {
-        if (scrubberMgr.IsPaused) {
-            float progDelta = 10.0 * Math::Abs(scrubberMgr.playbackSpeed);
-            scrubberMgr.SetPaused(scrubberMgr.pauseAt + progDelta * (stepBack ? -1. : 1.), true);
-        } else scrubberMgr.SetProgress(scrubberMgr.pauseAt + 5000.0 * Math::Abs(scrubberMgr.playbackSpeed) * (stepBack ? -1. : 1.));
-    }
     if (clickCycleCams) S_SpecCamera = S_SpecCamera == ScrubberSpecCamera::None ? ScrubberSpecCamera::Cam1 : S_SpecCamera == ScrubberSpecCamera::Cam1 ? ScrubberSpecCamera::Cam2 : S_SpecCamera == ScrubberSpecCamera::Cam2 ? ScrubberSpecCamera::Cam3 : S_SpecCamera == ScrubberSpecCamera::Cam3 ? ScrubberSpecCamera::BW : ScrubberSpecCamera::None;
     else if (clickCamera || rmbCamera) {
         bool fwd = !rmbCamera;
@@ -909,9 +822,6 @@ float DrawAdvancedScrubberExtras(CSmArenaRulesMode@ ps, float btnWidth, bool isS
         if (forcedCamType >= 3) newCam = fwd ? 0 : 2;
         ps.UIManager.UIAll.SpectatorForceCameraType = lastSetForcedCamera = newCam;
         if (newCam == 2 && GetApp().CurrentPlayground.GameTerminals[0] !is null) Dev::SetOffset(GetApp().CurrentPlayground.GameTerminals[0], GetOffset("CGameTerminal", "GUIPlayer") + 0x40, 0x0);
-    } else if (clickSetOffset) {
-        warn("DEPRECATED FUNCTION CALLED: UpdateGhostsSetOffsets");
-        warn("Disabled to prevent cheating with ghost offsets");
     }
     return setProg;
 }
@@ -1003,7 +913,6 @@ void DrawScrubber() {
         if (Math::Abs(t - setProg) > 2.0) log_debug('t and setprog differet at init: ' + vec2(t, setProg).ToString() + "; " + ps.Now + ", " + playerStartTime + ", " + lastGhostsStartOrSpawnTime);
         if ((showAdvanced || S_AlwaysShowAdv) && drawAdvOnTop) setProg = DrawAdvancedScrubberExtras(ps, btnWidth, isSpectating, setProg);
         bool clickTogglePause = false;
-        bool expand = UI::Button(Icons::Expand + "##scrubber-expand", vec2(btnWidth, 0));
         UI::SameLine();
         clickTogglePause = UI::Button((scrubberMgr.IsPaused ? Icons::Play : Icons::Pause) + "##scrubber-toggle", vec2(btnWidth, 0)) || clickTogglePause;
         UI::SameLine();
@@ -1012,7 +921,6 @@ void DrawScrubber() {
         float scrubberWidth = (UI::GetCursorPos().x + UI::GetContentRegionAvail().x - btnWidthFull * nbBtns - spacing.x);
         UI::SetNextItemWidth(scrubberWidth / UI::GetScale());
         maxTime = Math::Max(Math::Max(maxTime, lastSpectatedGhostRaceTime + 60), lastLoadedGhostRaceTime + 60);
-        if (ps !is null && IsSpectatingGhost()) UnlockPlaygroundTimer(ps);
         string labelTime = Time::Format(int64(Math::Max(t, setProg)) + int64(lastSetGhostOffset));
         auto fmtString = labelTime + " / " + Time::Format(int64(maxTime + lastSetGhostOffset)) + (ghostsNotVisible ? " (Ghosts Off)" : "");
         float minTime = Math::Min(0.0, float(int(ps.Now)) - float(playerStartTime) - 10.0);
@@ -1046,7 +954,6 @@ void DrawScrubber() {
             }
         }
         if (startedScrub) scrubberMgr.StartScrubWatcher();
-        if (expand && !UI::IsOverlayShown()) UI::ShowOverlay();
         if (clickTogglePause && !scrubberMgr.isScrubbing) scrubberMgr.TogglePause(scrubberMgr.pauseAt + 5.0 * scrubberMgr.playbackSpeed);
         else if (lastSetStartTime < 0 && !scrubberMgr.isScrubbing) scrubberMgr.pauseAt = t;
         else if (((t * setProg == 0. && t != setProg) || (t > 0.)) && Math::Abs(t - setProg) > 0.01f) {
@@ -1060,13 +967,6 @@ void DrawScrubber() {
     UI::End();
     UI::PopStyleColor(5);
     UI::PopFont();
-}
-bool DrawUnlockTimelineButton(CSmArenaRulesMode@ ps) {
-    UI::BeginDisabled(IsTimerUnlocked(ps) || IsPlayerDriving());
-    auto ret = UI::Button("Unlock Timeline");
-    if (ret) UnlockPlaygroundTimer(ps);
-    UI::EndDisabled();
-    return ret;
 }
 void ForceGhostAlphaLoop() {
     auto app = GetApp();
@@ -1427,19 +1327,6 @@ void Unload() {
     Unapply();
     for (uint i = 0; i < unapplyHookFns.Length; i++) unapplyHookFns[i]();
 }
-void UnlockPlaygroundTimer(CSmArenaRulesMode @ps) {
-    if (IsTimerUnlocked(ps)) return;
-    auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
-    if (ps is null || cp is null || GetApp().Editor !is null || GetApp().PlaygroundScript is null) return;
-    auto ghostTime = ps.Now - Math::Max(0, lastSetStartTime);
-    uint newNow = ps.Now + 0x2000000;
-    Dev::SetOffset(cp, GetOffset("CSmArenaClient", "PredictionSmooth") + 0x14, newNow);
-    if (int(ps.StartTime) >= 0) {
-        if (ps.StartTime < 0x2000000) ps.StartTime += 0x2000000;
-        setGhostStartTimeNextFrame = newNow - ghostTime;
-        startnew(SetGhostStartTimeNextFrameAfterUnlock);
-    }
-}
 void Update_ML_SetGhostLoaded(const string&in wsid) {
     if (ghostWsidsLoading.Exists(wsid)) ghostWsidsLoading.Delete(wsid);
     ghostWsidsLoaded[wsid] = true;
@@ -1503,10 +1390,7 @@ bool _Ghost_Add(CMwStack&in stack, CMwNod@) {
     }
     if (ps !is null) {
         auto ghost = cast<CGameGhostScript>(stack.CurrentNod(1));
-        if (ghost !is null) {
-            startnew(_CheckForNameToAddSoon, array<string> = { ghost.Nickname, tostring(ghost.Result.Time) });
-            lastLoadedGhostRaceTime = ghost.Result.Time;
-        }
+        if (ghost !is null) lastLoadedGhostRaceTime = ghost.Result.Time;
     }
     startnew(Update_ML_SyncAll);
     return true;
