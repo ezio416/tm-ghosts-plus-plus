@@ -8,8 +8,6 @@ const uint16 O_GHOSTCLIPPLAYER_TIME_SPEED_3     = 0x324 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_DO_DELTA_ADVANCE = 0x330 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_START_TIME       = 0x308 + O_GCP_CONSTS_OFF;
 const uint16 O_GHOSTCLIPPLAYER_CURR_TIME3       = 0x328 + O_GCP_CONSTS_OFF;
-[Setting category="General" name="Show when UI off"]                           bool               S_ScrubberWhenUIOff          = true;
-[Setting category="General" name="Show when Overlay off"]                      bool               S_ScrubberWhenOverlayOff     = true;
 [Setting category="General" name="Force Ghost Camera"]                         ScrubberSpecCamera S_SpecCamera                 = ScrubberSpecCamera::None;
 [Setting category="General" name="Log Level"]                                  LogLevel           S_LogLevel                   = LogLevel::Info;
 [Setting category="General" name="Mute / Soften Engine Sounds when Scrubbing"] bool               S_SoftenEngineSounds         = true;
@@ -110,12 +108,25 @@ enum ScrubberSpecCamera {
     BW   = 0x15
 }
 class FunctionHookHelper : HookHelper {
-    FunctionHookHelper(const string&in pattern, uint offset, uint padding, const string&in functionName) {
-        super(pattern, offset, padding, functionName);
+    FunctionHookHelper(const string&in pattern, int offset, uint padding, const string&in functionName) {
+        this.pattern = pattern;
+        this.offset = offset;
+        this.padding = padding;
+        this.functionName = functionName;
+        startnew(CoroutineFunc(_RegisterUnhookCall));
+        patternPtr = Dev::FindPattern(pattern);
+    }
+    ~FunctionHookHelper() {
+        Unapply();
+    }
+    void _RegisterUnhookCall() {
+        unapplyHookFns.InsertLast(UnapplyHookFn(this.Unapply));
     }
     bool Apply() override {
         if (hookInfo !is null) return true;
-        if (!HookHelper::Apply()) return false;
+        if (!HookHelper::Apply()) {
+            return false;
+        }
         log_debug("FunctionHookHelper::Apply for " + functionName);
         cavePtr = patternPtr + offset + 5 + Dev::ReadInt32(patternPtr + offset + 1);
         origCallRelOffset = Dev::ReadInt32(cavePtr + 1);
@@ -140,48 +151,32 @@ class FunctionHookHelper : HookHelper {
     }
 }
 class HookHelper {
-    uint64             cavePtr;
-    string             functionName;
-    uint64             functionPtr;
-    Dev::HookInfo@     hookInfo;
-    int                offset;
-    int32              origCallRelOffset;
-    uint               padding;
-    string             pattern;
-    uint64             patternPtr;
-    HookHelper(const string&in pattern, int offset, uint padding, const string&in functionName) {
-        this.pattern = pattern;
-        this.offset = offset;
-        this.padding = padding;
-        this.functionName = functionName;
-        startnew(CoroutineFunc(_RegisterUnhookCall));
-        patternPtr = Dev::FindPattern(pattern);
-    }
-    ~HookHelper() {
-        Unapply();
-    }
-    void _RegisterUnhookCall() {
-        unapplyHookFns.InsertLast(UnapplyHookFn(this.Unapply));
-    }
+    uint64         cavePtr;
+    string         functionName;
+    uint64         functionPtr;
+    Dev::HookInfo@ hookInfo;
+    int            offset;
+    int32          origCallRelOffset;
+    uint           padding;
+    string         pattern;
+    uint64         patternPtr;
     bool Apply() {
-        if (hookInfo !is null) return false;
-        if (patternPtr == 0) patternPtr = Dev::FindPattern(pattern);
-        if (patternPtr == 0) {
-            warn_every_60_s("Failed to apply hook for " + functionName + " (pattern ptr == 0)");
-            return false;
-        }
-        @hookInfo = Dev::Hook(uint64(int64(patternPtr) + offset), padding, functionName);
+        bool ret = false;
         if (hookInfo is null) {
-            warn_every_60_s("Failed to apply hook for " + functionName + " (hookInfo == null)");
-            return false;
+            if (patternPtr == 0) patternPtr = Dev::FindPattern(pattern);
+            if (patternPtr == 0) {
+                warn_every_60_s("Failed to apply hook for " + functionName + " (pattern ptr == 0)");
+                return false;
+            }
+            @hookInfo = Dev::Hook(uint64(int64(patternPtr) + offset), padding, functionName);
+            if (hookInfo is null) {
+                warn_every_60_s("Failed to apply hook for " + functionName + " (hookInfo == null)");
+                return false;
+            }
+            log_warn("Hook applied for " + functionName + " at " + Text::FormatPointer(patternPtr + offset));
+            ret = true;
         }
-        log_debug("Hook applied for " + functionName + " at " + Text::FormatPointer(patternPtr + offset));
-        return true;
-    }
-    void SetApplied(bool v) {
-        if (v && hookInfo !is null || !v && hookInfo is null) return;
-        if (v) Apply();
-        else Unapply();
+        return ret;
     }
     bool Unapply() {
         if (hookInfo is null) return false;
@@ -300,8 +295,8 @@ void OnEnabled() {
 void OnSettingsChanged() {
     Hook_UpdateMediatrackerClipCurrentTime.Apply();
 }
-void Render() {
-    if (!g_Initialized || GetApp().Editor !is null || !S_ScrubberWhenOverlayOff && !UI::IsOverlayShown() || !S_ScrubberWhenUIOff && !UI::IsGameUIVisible()) return;
+void RenderInterface() {
+    if (!g_Initialized) return;
     auto cp = cast<CSmArenaClient>(GetApp().CurrentPlayground);
     if (cp is null || GetApp().Network.PlaygroundClientScriptAPI is null || GetApp().Network.PlaygroundClientScriptAPI.IsInGameMenuDisplayed) return;
     if (GPSScrubbing_Active()) {
